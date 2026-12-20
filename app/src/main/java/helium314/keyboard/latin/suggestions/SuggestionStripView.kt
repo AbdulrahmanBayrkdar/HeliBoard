@@ -100,7 +100,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         moreSuggestionsContainer = inflater.inflate(R.layout.more_suggestions, null)
 
         val colors = Settings.getValues().mColors
-        val isIosGlass = colors.themeStyle == KeyboardTheme.STYLE_IOS_GLASS
+        val isIosGlass = KeyboardTheme.isGlassStyle(colors.themeStyle)
         colors.setBackground(this, ColorType.STRIP_BACKGROUND)
         val dividerTint = if (isIosGlass) {
             val isDark = IosGlassFactory.isDarkGlassSurface(colors)
@@ -137,9 +137,12 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private val suggestionsStrip: ViewGroup = findViewById(R.id.suggestions_strip)
     private val toolbarExpandKey = findViewById<ImageButton>(R.id.suggestions_strip_toolbar_key)
     private val incognitoIcon = KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.INCOGNITO.name, context)
-    private val toolbarArrowIcon = KeyboardIconsSet.instance.getNewDrawable(KeyboardIconsSet.NAME_TOOLBAR_KEY, context)
+    private val opal = Settings.getValues().mColors.themeStyle == KeyboardTheme.STYLE_OPAL
+    private val toolbarArrowIcon = if (opal) context.getDrawable(R.drawable.ic_opal_tools)
+        else KeyboardIconsSet.instance.getNewDrawable(KeyboardIconsSet.NAME_TOOLBAR_KEY, context)
     private val defaultToolbarBackground: Drawable = toolbarExpandKey.background
     private val enabledToolKeyBackground: Drawable
+    private var opalShortcut: ImageButton? = null
     private var direction = 1 // 1 if LTR, -1 if RTL
 
     private val toolbarKeyLayoutParams = LinearLayout.LayoutParams(
@@ -149,7 +152,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     init {
         val colors = Settings.getValues().mColors
-        val isIosGlass = colors.themeStyle == KeyboardTheme.STYLE_IOS_GLASS
+        val isIosGlass = KeyboardTheme.isGlassStyle(colors.themeStyle)
         val density = resources.displayMetrics.density
 
         // expand key
@@ -161,9 +164,21 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         if (isIosGlass) {
             val wrapper = findViewById<View>(R.id.suggestions_strip_wrapper)
             val horizPad = 6.dpToPx(resources)
-            val topPad = 4.dpToPx(resources)
+            val topPad = (if (opal) 2 else 4).dpToPx(resources)
             val bottomPad = 2.dpToPx(resources)
             wrapper.setPaddingRelative(horizPad, topPad, horizPad, bottomPad)
+            if (opal) {
+                val diameter = resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) - topPad - bottomPad
+                toolbarExpandKey.layoutParams.width = diameter
+                toolbarExpandKey.layoutParams.height = diameter
+                toolbarExpandKey.setPadding(0, 0, 0, 0)
+                suggestionsStrip.background = IosGlassFactory.createChipDrawable(
+                    colors, density, IosGlassChipDrawable.Style.FROSTED_PILL, 2f, 3f
+                )
+                toolbarContainer.background = IosGlassFactory.createChipDrawable(
+                    colors, density, IosGlassChipDrawable.Style.FROSTED_PILL, 2f, 3f
+                )
+            }
             (toolbarExpandKey.layoutParams as? MarginLayoutParams)?.let { lp ->
                 lp.marginStart = 0
                 lp.marginEnd = 2.dpToPx(resources)
@@ -197,16 +212,33 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
 
         // toolbar keys setup (no need to hide them any more when locked, because then suggestion strip is gone anyway
-        for (key in getEnabledToolbarKeys(context.prefs())) {
+        val enabledKeys = getEnabledToolbarKeys(context.prefs())
+        for (key in enabledKeys) {
             val button = createToolbarKey(context, key)
             button.layoutParams = toolbarKeyLayoutParams
             setupKey(button, colors)
             toolbar.addView(button)
         }
-        for (pinnedKey in getPinnedToolbarKeys(context.prefs())) {
+        // The default shortcut is visual only. Explicit pins and quick pinning take precedence.
+        val showOpalShortcut = opal && mToolbarMode == ToolbarMode.EXPANDABLE
+            && ToolbarKey.AI_ASSISTANT in enabledKeys && !Settings.getValues().mQuickPinToolbarKeys
+            && !context.prefs().contains(Settings.PREF_PINNED_TOOLBAR_KEYS)
+        val pins = if (showOpalShortcut) listOf(ToolbarKey.AI_ASSISTANT) else getPinnedToolbarKeys(context.prefs())
+        for (pinnedKey in pins) {
             val button = createToolbarKey(context, pinnedKey)
             button.layoutParams = toolbarKeyLayoutParams
             setupKey(button, colors)
+            if (showOpalShortcut) {
+                val size = toolbarExpandKey.layoutParams.width
+                button.layoutParams = LinearLayout.LayoutParams(size, size, 0f)
+                button.setPadding(0, 0, 0, 0)
+                button.setImageResource(R.drawable.ic_opal_sparkle)
+                button.setColorFilter(colors.get(ColorType.GESTURE_TRAIL))
+                button.background = IosGlassFactory.createChipDrawable(
+                    colors, density, IosGlassChipDrawable.Style.FROSTED_PILL, 4f, 4f
+                )
+                opalShortcut = button
+            }
             pinnedKeys.addView(button)
             val pinnedKeyInToolbar = toolbar.findViewWithTag<View>(pinnedKey)
             if (pinnedKeyInToolbar != null && Settings.getValues().mQuickPinToolbarKeys)
@@ -263,7 +295,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         else {
             newLayoutDirection = if (isRtlLanguage) LAYOUT_DIRECTION_RTL else LAYOUT_DIRECTION_LTR
             direction = if (isRtlLanguage) -1 else 1
-            toolbarExpandKey.scaleX = (if (toolbarContainer.visibility != VISIBLE) 1f else -1f) * direction
+            if (!opal) toolbarExpandKey.scaleX = (if (toolbarContainer.visibility != VISIBLE) 1f else -1f) * direction
         }
         layoutDirection = newLayoutDirection
         suggestionsStrip.layoutDirection = newLayoutDirection
@@ -282,7 +314,14 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             }
         }
 
-        val targetScaleX = (if (toolbarVisible) -1f else 1f) * direction
+        val targetScaleX = if (opal) 1f else (if (toolbarVisible) -1f else 1f) * direction
+        if (opal && !Settings.getValues().mIncognitoModeEnabled) {
+            val rotation = if (toolbarVisible) 45f else 0f
+            toolbarExpandKey.animate().cancel()
+            if (animate && IosGlassAnimations.isEnabled()) {
+                toolbarExpandKey.animate().rotation(rotation).setDuration(155L).start()
+            } else toolbarExpandKey.rotation = rotation
+        }
         if (animate && wasVisible != toolbarVisible) {
             IosGlassAnimations.animateChevronScaleX(toolbarExpandKey, targetScaleX)
             IosGlassAnimations.animateStripReveal(
@@ -442,7 +481,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 removePinnedKey(context.prefs(), tag)
                 val toolbarKeyView = toolbar.findViewWithTag<View>(tag)
                 val colors = Settings.getValues().mColors
-                if (colors.themeStyle == KeyboardTheme.STYLE_IOS_GLASS) {
+                if (KeyboardTheme.isGlassStyle(colors.themeStyle)) {
                     colors.setBackground(toolbarKeyView, ColorType.STRIP_BACKGROUND)
                 } else {
                     toolbarKeyView.background = defaultToolbarBackground.constantState?.newDrawable(resources)
@@ -580,7 +619,12 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val settingsValues = Settings.getValues()
 
         val toolbarIsExpandable = settingsValues.mToolbarMode == ToolbarMode.EXPANDABLE
+        opalShortcut?.isVisible = !settingsValues.mIncognitoModeEnabled && !settingsValues.mIsLocked
         if (settingsValues.mIncognitoModeEnabled) {
+            if (opal) {
+                toolbarExpandKey.animate().cancel()
+                toolbarExpandKey.rotation = 0f
+            }
             toolbarExpandKey.setImageDrawable(incognitoIcon)
             toolbarExpandKey.isVisible = true
         } else {

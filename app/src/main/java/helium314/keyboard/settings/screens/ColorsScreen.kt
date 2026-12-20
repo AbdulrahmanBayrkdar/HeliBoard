@@ -77,8 +77,8 @@ fun ColorsScreen(
     if ((b?.value ?: 0) < 0)
         Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
 
-    val themeName = theme ?: if (isNight) prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, Defaults.PREF_THEME_COLORS_NIGHT)!!
-        else prefs.getString(Settings.PREF_THEME_COLORS, Defaults.PREF_THEME_COLORS)!!
+    val themeName = theme ?: if (isNight) prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.defaultPalette(prefs, true))!!
+        else prefs.getString(Settings.PREF_THEME_COLORS, KeyboardTheme.defaultPalette(prefs, false))!!
     var newThemeName by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(themeName)) }
 
     // is there really no better way of only setting forceOpposite while the screen is shown (and not paused)?
@@ -267,7 +267,7 @@ val colorPrefsAndResIds = listOf(
 
 private fun getColorPrefsToHideInitially(prefs: SharedPreferences): List<String> {
     val hasBorders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS) ||
-            prefs.getString(Settings.PREF_THEME_STYLE, Defaults.PREF_THEME_STYLE) == KeyboardTheme.STYLE_IOS_GLASS
+            KeyboardTheme.isGlassStyle(prefs.getString(Settings.PREF_THEME_STYLE, Defaults.PREF_THEME_STYLE))
     return listOf(KeyboardTheme.COLOR_SUGGESTION_TEXT, KeyboardTheme.COLOR_SPACEBAR_TEXT, KeyboardTheme.COLOR_GESTURE) +
             if (hasBorders) listOf(KeyboardTheme.COLOR_SPACEBAR_TEXT)
             else listOf(KeyboardTheme.COLOR_FUNCTIONAL_KEYS)

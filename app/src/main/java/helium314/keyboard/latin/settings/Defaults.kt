@@ -44,11 +44,11 @@ object Defaults {
     }
 
     private const val DEFAULT_SIZE_SCALE = 1.0f // 100%
-    const val PREF_THEME_STYLE = KeyboardTheme.STYLE_IOS_GLASS
+    const val PREF_THEME_STYLE = KeyboardTheme.STYLE_OPAL
     fun PREF_ICON_STYLE(prefs: SharedPreferences) = prefs.getString(Settings.PREF_THEME_STYLE, PREF_THEME_STYLE)!!
     const val PREF_ACCENT_SHIFTED_ICON = false
-    const val PREF_THEME_COLORS = KeyboardTheme.THEME_IOS_GLASS_LIGHT
-    const val PREF_THEME_COLORS_NIGHT = KeyboardTheme.THEME_IOS_GLASS_DARK
+    const val PREF_THEME_COLORS = KeyboardTheme.THEME_OPAL_LIGHT
+    const val PREF_THEME_COLORS_NIGHT = KeyboardTheme.THEME_OPAL_DARK
     const val PREF_THEME_KEY_BORDERS = true
     @JvmField
     val PREF_THEME_DAY_NIGHT = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P

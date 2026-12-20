@@ -9,6 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowLooper
 import kotlin.test.BeforeTest
@@ -16,6 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 // todo: expand with swipe & touch stuff
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
 @Config(shadows = [
     ShadowInputMethodService::class,
@@ -98,7 +100,7 @@ class InputTest {
             y.toFloat(),
             0
         )
-        keyboardSwitcher.mainKeyboardView.onTouchEvent(me)
+        checkNotNull(keyboardSwitcher.mainKeyboardView).onTouchEvent(me)
     }
 
     @BeforeTest

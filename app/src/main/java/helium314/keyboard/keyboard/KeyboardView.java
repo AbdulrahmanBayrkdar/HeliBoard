@@ -16,6 +16,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Paint.Align;
+import android.graphics.PointF;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -71,6 +72,11 @@ public class KeyboardView extends View {
     private final Rect mKeyBackgroundPadding = new Rect();
     private static final float KET_TEXT_SHADOW_RADIUS_DISABLED = -1.0f;
     private final Colors mColors;
+    protected final boolean mIsOpal;
+    // Keep the touch local to each key through release, including overlapping thumb presses.
+    private final HashMap<Key, PointF> mOpalTouches = new HashMap<>();
+    private long mLastOpalPress;
+    private boolean mFastTyping;
     private float mKeyScaleForText;
     protected float mFontSizeMultiplier;
     protected float mHintFontSizeMultiplier;
@@ -121,6 +127,7 @@ public class KeyboardView extends View {
     public KeyboardView(final Context context, final AttributeSet attrs, final int defStyle) {
         super(context, attrs, defStyle);
         mColors = Settings.getValues().mColors;
+        mIsOpal = KeyboardTheme.STYLE_OPAL.equals(mColors.getThemeStyle());
 
         final TypedArray keyboardViewAttr = context.obtainStyledAttributes(attrs,
                 R.styleable.KeyboardView, defStyle, R.style.KeyboardView);
@@ -201,6 +208,7 @@ public class KeyboardView extends View {
         mKeyboard = keyboard;
         mFluidPressedKeys.clear();
         mFluidReleaseStartMs.clear();
+        mOpalTouches.clear();
         mKeyScaleForText = (float) Math.sqrt(1 / Settings.getValues().mKeyboardHeightScale);
         int scale = Math.min(2 * keyboard.mMostCommonKeyWidth, keyboard.mMostCommonKeyHeight - keyboard.mVerticalGap);
         int scaledKeySize = (int) (scale * mKeyScaleForText);
@@ -356,20 +364,42 @@ public class KeyboardView extends View {
         }
     }
 
+    protected void updateOpalTouch(@Nullable Key key, float x, float y, long time, boolean down) {
+        if (key == null || !key.isPressed()) return;
+        if (down) {
+            mFastTyping = time - mLastOpalPress < 140;
+            mLastOpalPress = time;
+        }
+        PointF point = mOpalTouches.get(key);
+        if (point == null) {
+            point = new PointF();
+            mOpalTouches.put(key, point);
+        }
+        point.set((x - getPaddingLeft() - key.getDrawX()) / Math.max(1, key.getDrawWidth()),
+                (y - getPaddingTop() - key.getY()) / Math.max(1, key.getHeight()));
+        invalidateKey(key);
+    }
+
+    private boolean isOpalNumber(final Key key) {
+        return mIsOpal && mKeyboard != null && mKeyboard.mId.getElement().isAlphabet()
+                && mKeyboard.mId.getNumberRowEnabled() && Character.isDigit(key.getCode());
+    }
+
     private float computeFluidKeyState(@NonNull final Key key) {
         mCurrentKeySpringScale = 1.0f;
         if (!mFluidKeysEnabled || key.isSpacer()) {
             return -1f;
         }
+        final float pressDelta = mIsOpal ? 0.035f : FLUID_KEY_PRESS_SCALE_DELTA;
         if (key.isPressed()) {
             mFluidPressedKeys.add(key);
             mFluidReleaseStartMs.remove(key);
-            mCurrentKeySpringScale = 1.0f - FLUID_KEY_PRESS_SCALE_DELTA;
+            mCurrentKeySpringScale = 1.0f - pressDelta;
             return 1.0f;
         }
         if (mFluidPressedKeys.remove(key)) {
             mFluidReleaseStartMs.put(key, mFluidFrameTimeMs);
-            mCurrentKeySpringScale = 1.0f - FLUID_KEY_PRESS_SCALE_DELTA;
+            mCurrentKeySpringScale = 1.0f - pressDelta;
             return 1.0f;
         }
         final Long releaseStart = mFluidReleaseStartMs.get(key);
@@ -377,20 +407,22 @@ public class KeyboardView extends View {
             return 0f;
         }
         final long elapsed = mFluidFrameTimeMs - releaseStart;
-        if (elapsed >= FLUID_KEY_SPRING_DURATION_MS) {
+        final long springMs = mIsOpal ? (mFastTyping ? 105 : 155) : FLUID_KEY_SPRING_DURATION_MS;
+        final long glowMs = mIsOpal ? (mFastTyping ? 85 : 135) : FLUID_KEY_GLOW_DURATION_MS;
+        if (elapsed >= springMs) {
             mFluidReleaseStartMs.remove(key);
             return 0f;
         }
         // True analytically solved underdamped spring response:
         // depresses to 0.955f -> smoothly rebounds past 1.0f to ~1.010f -> lands cleanly at 1.000f (cos(1.5*PI) == 0).
-        final double p = elapsed / (double) FLUID_KEY_SPRING_DURATION_MS;
+        final double p = elapsed / (double) springMs;
         final float dampedWave = (float) (Math.exp(-2.4 * p) * Math.cos(1.5 * Math.PI * p));
-        mCurrentKeySpringScale = 1.0f - FLUID_KEY_PRESS_SCALE_DELTA * dampedWave;
+        mCurrentKeySpringScale = 1.0f - pressDelta * dampedWave;
 
-        if (elapsed >= FLUID_KEY_GLOW_DURATION_MS) {
+        if (elapsed >= glowMs) {
             return 0f;
         }
-        final float glowRemaining = 1.0f - (elapsed / (float) FLUID_KEY_GLOW_DURATION_MS);
+        final float glowRemaining = 1.0f - (elapsed / (float) glowMs);
         return glowRemaining * glowRemaining;
     }
 
@@ -417,6 +449,10 @@ public class KeyboardView extends View {
             final Drawable actionBg = isPrimaryAccentActionKey(key) ? mActionKeyBackground : mFunctionalKeyBackground;
             final Drawable background = key.selectBackgroundDrawable(
                     mKeyBackground, mFunctionalKeyBackground, mSpacebarBackground, actionBg);
+            if (mIsOpal && background instanceof IosGlassKeyDrawable opal) {
+                final PointF point = mOpalTouches.get(key);
+                opal.setOpalKey(point == null ? .5f : point.x, point == null ? .5f : point.y, isOpalNumber(key));
+            }
             if (fluidGlow >= 0f && background instanceof IosGlassKeyDrawable glassBg) {
                 glassBg.setFluidPressFraction(fluidGlow);
                 onDrawKeyBackground(key, canvas, background);
@@ -474,7 +510,7 @@ public class KeyboardView extends View {
                 : key.getIcon(keyboard.mIconsSet, params.mAnimAlpha);
         float labelX = centerX;
         float labelBaseline = centerY;
-        final boolean isIosGlass = STYLE_IOS_GLASS.equals(mColors.getThemeStyle());
+        final boolean isIosGlass = KeyboardTheme.isGlassStyle(mColors.getThemeStyle());
         final String label = key.getLabel();
         if (label != null) {
             if (isIosGlass) {
@@ -485,7 +521,7 @@ public class KeyboardView extends View {
             } else {
                 paint.setTypeface(KeyboardTypeface.resolve(label, key.selectTypeface(params)));
             }
-            paint.setTextSize(key.selectTextSize(params) * mFontSizeMultiplier);
+            paint.setTextSize(key.selectTextSize(params) * mFontSizeMultiplier * (isOpalNumber(key) ? .83f : 1f));
             final float labelCharHeight = TypefaceUtils.getReferenceCharHeight(paint);
             final float labelCharWidth = TypefaceUtils.getReferenceCharWidth(paint);
 
@@ -522,6 +558,8 @@ public class KeyboardView extends View {
             if (key.isEnabled()) {
                 if (StringUtilsKt.isEmoji(label))
                     paint.setColor(key.selectTextColor(params) | 0xFF000000); // ignore alpha for emojis (though actually color isn't applied anyway and we could just set white)
+                else if (isOpalNumber(key))
+                    paint.setColor(mColors.get(ColorType.KEY_HINT_TEXT));
                 else if (isPrimaryAccentActionKey(key))
                     paint.setColor(mColors.get(ColorType.ACTION_KEY_ICON));
                 else if (this instanceof EmojiPageKeyboardView)
@@ -658,7 +696,7 @@ public class KeyboardView extends View {
         paint.setTextSize(params.mHintLetterSize);
         paint.setColor(params.mHintLabelColor);
         paint.setTextAlign(Align.CENTER);
-        if (mColors.getThemeStyle().equals(STYLE_ROUNDED) || mColors.getThemeStyle().equals(STYLE_IOS_GLASS)) {
+        if (mColors.getThemeStyle().equals(STYLE_ROUNDED) || KeyboardTheme.isGlassStyle(mColors.getThemeStyle())) {
             if (key.getBackgroundType() == Key.BACKGROUND_TYPE_SPACEBAR)
                 hintX = keyWidth + hintBaseline + labelCharWidth * 0.1f;
             else
@@ -726,6 +764,7 @@ public class KeyboardView extends View {
         super.onDetachedFromWindow();
         mFluidPressedKeys.clear();
         mFluidReleaseStartMs.clear();
+        mOpalTouches.clear();
         freeOffscreenBuffer();
     }
 

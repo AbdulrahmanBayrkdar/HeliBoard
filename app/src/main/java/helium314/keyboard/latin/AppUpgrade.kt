@@ -716,6 +716,16 @@ private object AppUpgrade {
                 }
             }
         }
+        if (oldVersion < 4302 && prefs.getString(Settings.PREF_THEME_STYLE, KeyboardTheme.STYLE_IOS_GLASS) == KeyboardTheme.STYLE_IOS_GLASS) {
+            // Inherit the new default, without overwriting custom day or night palettes.
+            prefs.edit {
+                remove(Settings.PREF_THEME_STYLE)
+                if (prefs.getString(Settings.PREF_THEME_COLORS, null) == KeyboardTheme.THEME_IOS_GLASS_LIGHT)
+                    remove(Settings.PREF_THEME_COLORS)
+                if (prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, null) == KeyboardTheme.THEME_IOS_GLASS_DARK)
+                    remove(Settings.PREF_THEME_COLORS_NIGHT)
+            }
+        }
         upgradeToolbarPrefs(prefs)
         LayoutUtilsCustom.onLayoutFileChanged() // just to be sure
         prefs.edit { putInt(Settings.PREF_VERSION_CODE, BuildConfig.VERSION_CODE) }

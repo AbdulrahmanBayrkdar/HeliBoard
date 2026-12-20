@@ -21,6 +21,7 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import helium314.keyboard.keyboard.KeyboardTypeface
+import helium314.keyboard.keyboard.KeyboardTheme
 import helium314.keyboard.keyboard.internal.IosGlassAnimations
 import helium314.keyboard.keyboard.internal.IosGlassFactory
 import helium314.keyboard.latin.R
@@ -79,6 +80,7 @@ class IosGlassToolsOverlay(
 
     private val density get() = resources.displayMetrics.density
     private val colors: Colors get() = Settings.getValues().mColors
+    private val isOpal: Boolean get() = colors.themeStyle == KeyboardTheme.STYLE_OPAL
     private val isDark: Boolean get() = IosGlassFactory.isDarkGlassSurface(colors)
     private val textPrimary: Int get() = colors.get(ColorType.KEY_TEXT)
     private val textSecondary: Int get() = ColorUtils.setAlphaComponent(textPrimary, 0xA8)
@@ -945,7 +947,7 @@ class IosGlassToolsOverlay(
                         else -> 0xD8FFFFFF.toInt()
                     }
                 )
-                setStroke(max(1, (0.6f * density).roundToInt()), if (isDark) 0x1EFFFFFF else 0x16000000)
+                if (!isOpal) setStroke(max(1, (0.6f * density).roundToInt()), if (isDark) 0x1EFFFFFF else 0x16000000)
             }
         }
         val iv = ImageView(context).apply {
@@ -1046,7 +1048,7 @@ class IosGlassToolsOverlay(
                     else -> 0xD8FFFFFF.toInt()
                 }
             )
-            setStroke(max(1, (0.55f * density).roundToInt()), if (isDark) 0x1AFFFFFF else 0x14000000)
+            if (!isOpal) setStroke(max(1, (0.55f * density).roundToInt()), if (isDark) 0x1AFFFFFF else 0x14000000)
         }
     }
 
@@ -1061,7 +1063,7 @@ class IosGlassToolsOverlay(
                     else -> 0xB8FFFFFF.toInt()
                 }
             )
-            setStroke(
+            if (highlighted || !isOpal) setStroke(
                 max(1, ((if (highlighted) 1.0f else 0.6f) * density).roundToInt()),
                 when {
                     highlighted -> ColorUtils.setAlphaComponent(accentColor, 0x99)

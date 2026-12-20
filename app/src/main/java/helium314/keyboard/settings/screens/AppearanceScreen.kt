@@ -56,7 +56,7 @@ fun AppearanceScreen(
     if ((b?.value ?: 0) < 0)
         Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
     val dayNightMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT)
-    val isIosGlass = prefs.getString(Settings.PREF_THEME_STYLE, Defaults.PREF_THEME_STYLE) == KeyboardTheme.STYLE_IOS_GLASS
+    val isIosGlass = KeyboardTheme.isGlassStyle(prefs.getString(Settings.PREF_THEME_STYLE, Defaults.PREF_THEME_STYLE))
     val items = listOf(
         R.string.settings_screen_theme,
         Settings.PREF_THEME_STYLE,
@@ -116,9 +116,9 @@ fun createAppearanceSettings(context: Context) = listOf(
             Defaults.PREF_THEME_STYLE
         ) {
             if (it != KeyboardTheme.STYLE_HOLO) {
-                if (prefs.getString(Settings.PREF_THEME_COLORS, Defaults.PREF_THEME_COLORS) == KeyboardTheme.THEME_HOLO_WHITE)
+                if (prefs.getString(Settings.PREF_THEME_COLORS, KeyboardTheme.defaultPalette(prefs, false)) == KeyboardTheme.THEME_HOLO_WHITE)
                     prefs.edit { remove(Settings.PREF_THEME_COLORS) }
-                if (prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, Defaults.PREF_THEME_COLORS_NIGHT) == KeyboardTheme.THEME_HOLO_WHITE)
+                if (prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, KeyboardTheme.defaultPalette(prefs, true)) == KeyboardTheme.THEME_HOLO_WHITE)
                     prefs.edit { remove(Settings.PREF_THEME_COLORS_NIGHT) }
             }
             KeyboardIconsSet.needsReload = true // only relevant for Settings.PREF_CUSTOM_ICON_NAMES
@@ -164,7 +164,7 @@ fun createAppearanceSettings(context: Context) = listOf(
         var showDialog by rememberSaveable { mutableStateOf(false) }
         Preference(
             name = setting.title,
-            description = prefs.getString(setting.key, Defaults.PREF_THEME_COLORS)!!.getStringResourceOrName("theme_name_", ctx),
+            description = prefs.getString(setting.key, KeyboardTheme.defaultPalette(prefs, false))!!.getStringResourceOrName("theme_name_", ctx),
             onClick = { showDialog = true }
         )
         if (showDialog)
@@ -172,7 +172,7 @@ fun createAppearanceSettings(context: Context) = listOf(
                 onDismissRequest = { showDialog = false },
                 setting = setting,
                 isNight = false,
-                default = Defaults.PREF_THEME_COLORS
+                default = KeyboardTheme.defaultPalette(prefs, false)
             )
     },
     Setting(context, Settings.PREF_THEME_COLORS_NIGHT, R.string.theme_colors_night) { setting ->
@@ -184,7 +184,7 @@ fun createAppearanceSettings(context: Context) = listOf(
         var showDialog by rememberSaveable { mutableStateOf(false) }
         Preference(
             name = setting.title,
-            description = prefs.getString(setting.key, Defaults.PREF_THEME_COLORS_NIGHT)!!.getStringResourceOrName("theme_name_", ctx),
+            description = prefs.getString(setting.key, KeyboardTheme.defaultPalette(prefs, true))!!.getStringResourceOrName("theme_name_", ctx),
             onClick = { showDialog = true }
         )
         if (showDialog)
@@ -192,7 +192,7 @@ fun createAppearanceSettings(context: Context) = listOf(
                 onDismissRequest = { showDialog = false },
                 setting = setting,
                 isNight = true,
-                default = Defaults.PREF_THEME_COLORS_NIGHT
+                default = KeyboardTheme.defaultPalette(prefs, true)
             )
     },
     Setting(context, Settings.PREF_THEME_KEY_BORDERS, R.string.key_borders) {

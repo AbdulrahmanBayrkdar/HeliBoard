@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="style_name_Opal" translatable="false" tools:keep="@string/style_name_Opal">Opal</string>
+    <string name="theme_name_opal_light" tools:keep="@string/theme_name_opal_light">Opal Light</string>
+    <string name="theme_name_opal_dark" tools:keep="@string/theme_name_opal_dark">Opal Dark</string>
+
+    <!-- Inherit the responsive geometry, preview and popup layouts of the glass family. -->
+    <style name="KeyboardTheme.Opal" parent="KeyboardTheme.IosGlass">
+        <item name="keyboardStyle">@style/Keyboard.Opal</item>
+        <item name="popupKeysKeyboardStyle">@style/PopupKeysKeyboard.Opal</item>
+        <item name="suggestionWordStyle">@style/SuggestionWord.Opal</item>
+    </style>
+    <style name="Keyboard.Opal" parent="Keyboard.IosGlass">
+        <item name="themeId">Opal</item>
+    </style>
+    <style name="PopupKeysKeyboard.Opal" parent="PopupKeysKeyboard.IosGlass">
+        <item name="themeId">Opal</item>
+    </style>
+    <style name="SuggestionWord.Opal" parent="SuggestionWord.IosGlass">
+        <item name="android:textSize">15dp</item>
+        <item name="android:paddingLeft">5dp</item>
+        <item name="android:paddingRight">5dp</item>
+    </style>
+</resources>

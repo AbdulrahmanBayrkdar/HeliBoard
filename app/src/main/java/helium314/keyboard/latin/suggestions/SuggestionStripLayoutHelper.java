@@ -468,7 +468,7 @@ final class SuggestionStripLayoutHelper {
             // {@link TextView#getTag()} is used to get the index in suggestedWords at
             // {@link SuggestionStripView#onClick(View)}.
             wordView.setTag(indexInSuggestedWords);
-            if (KeyboardTheme.STYLE_IOS_GLASS.equals(Settings.getValues().mColors.getThemeStyle())) {
+            if (KeyboardTheme.isGlassStyle(Settings.getValues().mColors.getThemeStyle())) {
                 final boolean isPrimary = (indexInSuggestedWords == SuggestedWords.INDEX_OF_AUTO_CORRECTION
                         && suggestedWords.getWillAutoCorrect())
                         || (suggestedWords.getInfo(indexInSuggestedWords).isKindOf(SuggestedWordInfo.KIND_TYPED)
@@ -480,7 +480,11 @@ final class SuggestionStripLayoutHelper {
                 wordView.setText(getStyledSuggestedWord(suggestedWords, indexInSuggestedWords));
                 KeyboardTypeface.applyToTextView(wordView);
             }
-            wordView.setTextColor(getSuggestionTextColor(suggestedWords, indexInSuggestedWords));
+            final boolean opalPrimary = positionInStrip == mCenterPositionInStrip
+                    && KeyboardTheme.STYLE_OPAL.equals(Settings.getValues().mColors.getThemeStyle())
+                    && !suggestedWords.isObsoleteSuggestions();
+            wordView.setTextColor(opalPrimary ? Settings.getValues().mColors.get(ColorType.GESTURE_TRAIL)
+                    : getSuggestionTextColor(suggestedWords, indexInSuggestedWords));
             if (SuggestionStripView.DEBUG_SUGGESTIONS) {
                 mDebugInfoViews.get(positionInStrip).setText(suggestedWords.getDebugString(indexInSuggestedWords));
             }
@@ -508,7 +512,7 @@ final class SuggestionStripLayoutHelper {
             wordView.setTextScaleX(1.0f);
             wordView.setCompoundDrawables(null, null, null, null);
             wordView.setTextColor(mColorAutoCorrect);
-            if (KeyboardTheme.STYLE_IOS_GLASS.equals(Settings.getValues().mColors.getThemeStyle())) {
+            if (KeyboardTheme.isGlassStyle(Settings.getValues().mColors.getThemeStyle())) {
                 wordView.setTypeface(KeyboardTypeface.resolveForIosGlass(punctuation, false));
             } else {
                 KeyboardTypeface.applyToTextView(wordView);

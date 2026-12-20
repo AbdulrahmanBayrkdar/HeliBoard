@@ -3,6 +3,7 @@ package helium314.keyboard.keyboard.internal
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.os.Build
 import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -70,8 +71,8 @@ object IosGlassAnimations {
     @JvmStatic
     fun isEnabled(): Boolean {
         val values = Settings.getValues() ?: return false
-        return values.mColors.themeStyle == KeyboardTheme.STYLE_IOS_GLASS
-            && ValueAnimator.areAnimatorsEnabled()
+        return KeyboardTheme.isGlassStyle(values.mColors.themeStyle)
+            && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
     }
 
     /**

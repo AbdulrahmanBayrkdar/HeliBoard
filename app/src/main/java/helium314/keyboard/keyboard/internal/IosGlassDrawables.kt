@@ -19,11 +19,15 @@ import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.Window
+import android.widget.FrameLayout
 import androidx.annotation.ColorInt
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.ColorUtils
+import helium314.keyboard.keyboard.KeyboardTheme
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.common.Colors
@@ -67,7 +71,9 @@ object IosGlassFactory {
             ColorType.CLIPBOARD_SUGGESTION_BACKGROUND -> colors.get(ColorType.KEY_BACKGROUND)
             else -> colors.get(ColorType.KEY_BACKGROUND)
         }
+        val opal = colors.themeStyle == KeyboardTheme.STYLE_OPAL
         val isPill = colorType == ColorType.CLIPBOARD_SUGGESTION_BACKGROUND
+            || (opal && colorType == ColorType.SPACE_BAR_BACKGROUND)
         val isAccent = colorType == ColorType.ACTION_KEY_BACKGROUND
             || colorType == ColorType.ACTION_KEY_POPUP_KEYS_BACKGROUND
         val isFunctional = colorType == ColorType.FUNCTIONAL_KEY_BACKGROUND
@@ -93,18 +99,25 @@ object IosGlassFactory {
             )
         }
 
-        val normalFill = adaptGlassFill(rawFill, isDark, isAccent, isFunctional)
-        val pressedFill = computePressedGlassFill(normalFill, isDark, isAccent, isFunctional)
+        val normalFill = if (opal) rawFill else adaptGlassFill(rawFill, isDark, isAccent, isFunctional)
+        val pressedFill = if (opal && !isAccent) {
+            // Keep the backdrop visible through a press, too.
+            ColorUtils.blendARGB(normalFill, if (isDark) 0xB0101010.toInt() else 0xCCFFFFFF.toInt(), .48f)
+        } else computePressedGlassFill(normalFill, isDark, isAccent, isFunctional)
         return IosGlassKeyDrawable(
             density = density,
             normalFill = normalFill,
             pressedFill = pressedFill,
             isDarkSurface = isDark,
-            isPill = isPill,
+            isPill = isPill || (opal && isAccent),
+            opal = opal,
             isAccent = isAccent,
             isFunctional = isFunctional,
-            transparentWhenIdle = false,
-            cornerRadiusDp = KEY_CORNER_RADIUS_DP,
+            cornerRadiusDp = when {
+                !opal -> KEY_CORNER_RADIUS_DP
+                isFunctional -> 14f
+                else -> 11f
+            },
         )
     }
 
@@ -115,6 +128,7 @@ object IosGlassFactory {
         return IosGlassSurfaceDrawable(
             density = density,
             baseBackgroundColor = baseBg,
+            opal = colors.themeStyle == KeyboardTheme.STYLE_OPAL,
             isDarkSurface = isDark,
             initialBlurActive = blurActive,
             isFloating = isFloating,
@@ -133,6 +147,7 @@ object IosGlassFactory {
         return IosGlassPreviewDrawable(
             density = density,
             fillColor = fillColor,
+            opal = colors.themeStyle == KeyboardTheme.STYLE_OPAL,
             isDarkSurface = isDark,
         )
     }
@@ -149,6 +164,7 @@ object IosGlassFactory {
         return IosGlassPopupPanelDrawable(
             density = density,
             fillColor = fillColor,
+            opal = colors.themeStyle == KeyboardTheme.STYLE_OPAL,
             isDarkSurface = isDark,
         )
     }
@@ -166,6 +182,7 @@ object IosGlassFactory {
             density = density,
             isDarkSurface = isDark,
             accentColor = colors.get(ColorType.ACTION_KEY_BACKGROUND),
+            opal = colors.themeStyle == KeyboardTheme.STYLE_OPAL,
             style = style,
             horizontalInsetDp = horizontalInsetDp,
             verticalInsetDp = verticalInsetDp,
@@ -173,7 +190,16 @@ object IosGlassFactory {
     }
 
     @ColorInt
-    fun computeSurfaceColor(@ColorInt baseBg: Int, blurActive: Boolean): Int {
+    fun computeSurfaceColor(@ColorInt baseBg: Int, blurActive: Boolean, opal: Boolean): Int {
+        if (opal) {
+            // Never expose sharp text underneath when system blur is unavailable.
+            val opacity = when {
+                !blurActive -> 255
+                isDarkColor(baseBg) -> 138
+                else -> 102
+            }
+            return ColorUtils.setAlphaComponent(baseBg, opacity)
+        }
         val alpha = if (blurActive) {
             val rawAlpha = Color.alpha(baseBg)
             if (rawAlpha in 0x90..0xCE) rawAlpha else 0xB8
@@ -253,6 +279,7 @@ class IosGlassKeyDrawable(
     private val isFunctional: Boolean,
     private val transparentWhenIdle: Boolean = false,
     private val cornerRadiusDp: Float = IosGlassFactory.KEY_CORNER_RADIUS_DP,
+    private val opal: Boolean = false,
 ) : Drawable() {
 
     private var isPressed = false
@@ -260,6 +287,15 @@ class IosGlassKeyDrawable(
     private var drawableAlpha = 255
     /** Optional 0f..1f fluid press interpolation driven by KeyboardView; negative uses boolean isPressed. */
     var fluidPressFraction: Float = -1f
+    private var lightX = .5f
+    private var lightY = .28f
+    private var numberRow = false
+
+    fun setOpalKey(x: Float, y: Float, number: Boolean) {
+        lightX = x.coerceIn(.08f, .92f)
+        lightY = y.coerceIn(.08f, .92f)
+        numberRow = number
+    }
 
     private val strokeWidth = max(1f, 0.55f * density)
 
@@ -336,6 +372,7 @@ class IosGlassKeyDrawable(
             else -> ColorUtils.blendARGB(normalFill, pressedFill, pressT)
         }
         fillPaint.color = applyDrawableAlpha(blendedFill)
+        if (numberRow) fillPaint.alpha = (fillPaint.alpha * (.54f + .46f * pressT)).roundToInt()
         canvas.drawRoundRect(keyRect, radius, radius, fillPaint)
 
         // 1b. Subtle Liquid-Glass specular luminance bloom active ONLY while pressed/releasing
@@ -345,13 +382,14 @@ class IosGlassKeyDrawable(
             val shimmerRadius = max(w, h) * 0.85f
             shimmerMatrix.reset()
             shimmerMatrix.setScale(shimmerRadius, shimmerRadius)
-            shimmerMatrix.postTranslate(keyRect.centerX(), keyRect.top + h * 0.28f)
+            shimmerMatrix.postTranslate(keyRect.left + w * lightX, keyRect.top + h * lightY)
             shimmerShader.setLocalMatrix(shimmerMatrix)
             shimmerPaint.shader = shimmerShader
             shimmerPaint.alpha = (drawableAlpha * glowStrength).roundToInt().coerceIn(0, 255)
             canvas.drawRoundRect(keyRect, radius, radius, shimmerPaint)
         }
 
+        if (opal) return
         // 2. Whisper-thin minimalist flat glass hairline (gently brightens during glass pulse)
         val halfStroke = strokeWidth * 0.5f
         strokeRect.set(
@@ -429,11 +467,14 @@ class IosGlassKeyDrawable(
  */
 class IosGlassSurfaceDrawable(
     private val density: Float,
-    @ColorInt private val baseBackgroundColor: Int,
+    @ColorInt val baseBackgroundColor: Int,
+    val opal: Boolean = false,
     private val isDarkSurface: Boolean,
     initialBlurActive: Boolean = false,
     isFloating: Boolean = false,
 ) : Drawable() {
+
+    internal val surfaceColor: Int get() = IosGlassFactory.computeSurfaceColor(baseBackgroundColor, blurActive && !isFloating, opal)
 
     var blurActive: Boolean = initialBlurActive
         set(value) {
@@ -479,10 +520,10 @@ class IosGlassSurfaceDrawable(
         ensurePaths(b)
 
         // 1. Clean uniform frosted translucent fill
-        fillPaint.color = IosGlassFactory.computeSurfaceColor(baseBackgroundColor, blurActive)
+        fillPaint.color = surfaceColor
         canvas.drawPath(fillPath, fillPaint)
 
-        // 2. Single ultra-clean 0.65dp hairline contour along the curved top arch
+        if (opal) return
         rimPaint.color = if (isDarkSurface) 0x20FFFFFF else 0x16000000
         canvas.drawPath(rimPath, rimPaint)
     }
@@ -498,6 +539,7 @@ class IosGlassSurfaceDrawable(
         rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
         fillPath.reset()
         fillPath.addRoundRect(rect, radii, Path.Direction.CW)
+        if (opal) return
 
         val half = hairlinePx * 0.5f
         val strokeTopR = max(0f, topR - half)
@@ -565,6 +607,7 @@ class IosGlassSurfaceDrawable(
  * Clean, flat minimalist frosted glass pill for key press previews & popup text.
  */
 class IosGlassPreviewDrawable(
+    private val opal: Boolean,
     private val density: Float,
     @ColorInt private val fillColor: Int,
     private val isDarkSurface: Boolean,
@@ -596,6 +639,7 @@ class IosGlassPreviewDrawable(
         val radius = min(cornerRadius, min(rect.width(), rect.height()) * 0.5f)
         canvas.drawRoundRect(rect, radius, radius, fillPaint)
 
+        if (opal) return
         val halfStroke = strokeWidth * 0.5f
         strokeRect.set(rect.left + halfStroke, rect.top + halfStroke, rect.right - halfStroke, rect.bottom - halfStroke)
         canvas.drawRoundRect(strokeRect, max(0f, radius - halfStroke), max(0f, radius - halfStroke), rimPaint)
@@ -627,6 +671,7 @@ class IosGlassPreviewDrawable(
  * Clean flat frosted glass container for long-press PopupKeysKeyboardView & MoreSuggestionsView.
  */
 class IosGlassPopupPanelDrawable(
+    private val opal: Boolean,
     private val density: Float,
     @ColorInt private val fillColor: Int,
     private val isDarkSurface: Boolean,
@@ -657,6 +702,7 @@ class IosGlassPopupPanelDrawable(
         val radius = min(cornerRadius, min(rect.width(), rect.height()) * 0.5f)
         canvas.drawRoundRect(rect, radius, radius, fillPaint)
 
+        if (opal) return
         val halfStroke = strokeWidth * 0.5f
         strokeRect.set(rect.left + halfStroke, rect.top + halfStroke, rect.right - halfStroke, rect.bottom - halfStroke)
         canvas.drawRoundRect(strokeRect, max(0f, radius - halfStroke), max(0f, radius - halfStroke), rimPaint)
@@ -689,6 +735,7 @@ class IosGlassChipDrawable(
     private val isDarkSurface: Boolean,
     @ColorInt private val accentColor: Int,
     private val style: Style,
+    private val opal: Boolean,
     horizontalInsetDp: Float = 3f,
     verticalInsetDp: Float = 5f,
 ) : Drawable() {
@@ -741,7 +788,9 @@ class IosGlassChipDrawable(
                 rimColor = if (isDarkSurface) 0x16FFFFFF else 0x12000000
             }
             Style.FROSTED_PILL -> {
-                fillColor = if (isDarkSurface) {
+                fillColor = if (opal && isDarkSurface) {
+                    if (isPressed) 0x98202020.toInt() else 0x72303030
+                } else if (isDarkSurface) {
                     if (isPressed) 0x32FFFFFF else 0x1AFFFFFF
                 } else {
                     if (isPressed) 0xBCFFFFFF.toInt() else 0x80FFFFFF.toInt()
@@ -764,6 +813,7 @@ class IosGlassChipDrawable(
         val radius = min(pillRect.width(), pillRect.height()) * 0.5f
         fillPaint.color = fillColor
         canvas.drawRoundRect(pillRect, radius, radius, fillPaint)
+        if (opal) return
 
         val half = strokeWidth * 0.5f
         strokeRect.set(pillRect.left + half, pillRect.top + half, pillRect.right - half, pillRect.bottom - half)
@@ -875,18 +925,19 @@ class IosGlassWindowBackgroundDrawable : GradientDrawable() {
 }
 
 /**
- * Coordinates Android 12+ (API 31+) IME window background blur for the iOS 27 Glass style
- * and falls back gracefully to a frosted semi-opaque surface whenever cross-window blur
+ * Coordinates Android 12+ IME window background blur for both glass styles
+ * and falls back gracefully to a more opaque surface whenever cross-window blur
  * is unsupported or dynamically disabled by the OS (e.g. Battery Saver).
  */
 class IosGlassWindowBlurController {
     private var attachedWindow: Window? = null
     private var trackedRoot: View? = null
     private var trackedFrame: View? = null
-    private var isGlassEnabled = false
     private var isFloating = false
-    private var isCrossWindowBlurEnabled = false
+    private var isBlurActive = false
 
+    private var navigationTint: View? = null
+    val drawsNavigationTint: Boolean get() = navigationTint != null
     private val windowBackgroundDrawable = IosGlassWindowBackgroundDrawable()
     private val frameLocation = IntArray(2)
     private val decorLocation = IntArray(2)
@@ -897,96 +948,127 @@ class IosGlassWindowBlurController {
 
     private var blurStateListener: Consumer<Boolean>? = null
 
-    val isBlurActive: Boolean
-        get() = isGlassEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isCrossWindowBlurEnabled
-
-    fun apply(window: Window?, rootView: View?, enableGlass: Boolean, floating: Boolean) {
+    fun apply(window: Window?, rootView: View?, enableGlass: Boolean, floating: Boolean, tintNavigation: Boolean = false) {
         val frame = rootView?.findViewById<View>(R.id.main_keyboard_frame)
-        if (window == null || !enableGlass) {
-            clear(window ?: attachedWindow)
-            isGlassEnabled = false
-            isFloating = false
+        // Android blurs the window, not a child view. Never request it on a full-screen window.
+        if (window == null || !enableGlass || floating || frame == null ||
+            window.attributes.height != ViewGroup.LayoutParams.WRAP_CONTENT ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            clear()
+            isFloating = floating
             updateSurfaceBlurFlag(frame, false)
             return
         }
 
-        val windowChanged = attachedWindow !== window
-        if (windowChanged) {
-            detachListener(attachedWindow)
+        if (attachedWindow !== window) {
+            clear()
             attachedWindow = window
         }
-
+        isFloating = false
         if (trackedRoot !== rootView) {
             trackedRoot?.removeOnLayoutChangeListener(layoutListener)
             trackedRoot = rootView
-            rootView?.addOnLayoutChangeListener(layoutListener)
+            rootView.addOnLayoutChangeListener(layoutListener)
         }
-
         if (trackedFrame !== frame) {
+            updateSurfaceBlurFlag(trackedFrame, false)
             trackedFrame?.removeOnLayoutChangeListener(layoutListener)
             trackedFrame = frame
-            frame?.addOnLayoutChangeListener(layoutListener)
+            frame.addOnLayoutChangeListener(layoutListener)
         }
-
-        isGlassEnabled = true
-        isFloating = floating
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            applyApi31(window)
-        } else {
-            isCrossWindowBlurEnabled = false
-            IosGlassFactory.isWindowBlurActive = false
-            updateSurfaceBlurFlag(frame, false)
-        }
+        val decor = window.decorView
+        if (tintNavigation && decor is FrameLayout) {
+            if (navigationTint == null) {
+                val tint = View(decor.context)
+                tint.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                decor.addView(tint, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM))
+                navigationTint = tint
+                decor.addOnLayoutChangeListener(layoutListener)
+            }
+        } else removeNavigationTint()
+        applyApi31(window)
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
     private fun applyApi31(window: Window) {
         val wm = window.windowManager
-        isCrossWindowBlurEnabled = runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
-
         if (blurStateListener == null) {
-            val listener = Consumer<Boolean> { enabled ->
-                isCrossWindowBlurEnabled = enabled
-                val currentWindow = attachedWindow ?: return@Consumer
-                currentWindow.decorView.post {
-                    updateWindowBlurStateApi31(currentWindow)
+            val listener = object : Consumer<Boolean> {
+                override fun accept(enabled: Boolean) {
+                    window.decorView.post {
+                        // A queued callback can outlive a style change or a new IME window.
+                        if (blurStateListener === this && attachedWindow === window && enabled != isBlurActive) {
+                            updateWindowBlurStateApi31(window, enabled)
+                        }
+                    }
                 }
             }
             blurStateListener = listener
             runCatching { wm.addCrossWindowBlurEnabledListener(listener) }
+                .onFailure { blurStateListener = null }
         }
-
-        updateWindowBlurStateApi31(window)
+        val enabled = blurStateListener != null && runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
+        updateWindowBlurStateApi31(window, enabled)
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun updateWindowBlurStateApi31(window: Window) {
-        val active = isGlassEnabled && isCrossWindowBlurEnabled
-        IosGlassFactory.isWindowBlurActive = active
-        if (active) {
+    private fun updateWindowBlurStateApi31(window: Window, enabled: Boolean) {
+        val frame = trackedFrame ?: return
+        val wrapped = window.attributes.height == ViewGroup.LayoutParams.WRAP_CONTENT
+        isBlurActive = enabled && wrapped && runCatching {
+            val radius = if ((frame.background as? IosGlassSurfaceDrawable)?.opal == true) {
+                (20f * frame.resources.displayMetrics.density).roundToInt().coerceIn(20, 80)
+            } else IosGlassFactory.WINDOW_BLUR_RADIUS_PX
             window.setFormat(PixelFormat.TRANSLUCENT)
             window.setBackgroundDrawable(windowBackgroundDrawable)
-            window.setBackgroundBlurRadius(IosGlassFactory.WINDOW_BLUR_RADIUS_PX)
-            syncBlurBounds()
-        } else {
-            window.setBackgroundBlurRadius(0)
-            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        }
-        updateSurfaceBlurFlag(trackedFrame, active)
+            window.setBackgroundBlurRadius(radius)
+        }.isSuccess
+        if (!isBlurActive) disableBlur(window)
+        IosGlassFactory.isWindowBlurActive = isBlurActive
+        syncBlurBounds()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun disableBlur(window: Window) {
+        runCatching { window.setBackgroundBlurRadius(0) }
+        runCatching { window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT)) }
+    }
+
+    private fun removeNavigationTint() {
+        val tint = navigationTint ?: return
+        val decor = tint.parent as? ViewGroup
+        decor?.removeOnLayoutChangeListener(layoutListener)
+        decor?.removeView(tint)
+        navigationTint = null
     }
 
     fun syncBlurBounds() {
         val window = attachedWindow ?: return
         val frame = trackedFrame ?: return
         updateSurfaceBlurFlag(frame, isBlurActive)
-        if (!isBlurActive) return
+        if (!isBlurActive && navigationTint == null) return
 
         val decor = window.decorView
         if (decor.width <= 0 || decor.height <= 0 || frame.width <= 0 || frame.height <= 0) return
 
         decor.getLocationInWindow(decorLocation)
         frame.getLocationInWindow(frameLocation)
+
+        // The system navigation buttons live outside main_keyboard_frame. Extend its tint
+        // only over the uncovered strip so the translucent layers never stack.
+        navigationTint?.let { tint ->
+            val sheet = frame.background as? IosGlassSurfaceDrawable
+            val color = if (sheet?.opal == true) sheet.surfaceColor else Color.TRANSPARENT
+            if ((tint.background as? ColorDrawable)?.color != color) tint.setBackgroundColor(color)
+            val frameBottom = frameLocation[1] - decorLocation[1] + frame.height
+            val gap = (decor.height - decor.paddingBottom - frameBottom).coerceIn(0, decor.height)
+            // The panel may change height during decor layout. Commit the bounds in this
+            // pass as a nested requestLayout can be deferred or dropped by the IME window.
+            tint.layoutParams.height = gap
+            val bottom = decor.height - decor.paddingBottom
+            tint.layout(decor.paddingLeft, bottom - gap, decor.width - decor.paddingRight, bottom)
+        }
+        if (!isBlurActive) return
 
         val density = frame.resources.displayMetrics.density
         val left = if (isFloating) (frameLocation[0] - decorLocation[0]).coerceIn(0, decor.width) else 0
@@ -1026,22 +1108,19 @@ class IosGlassWindowBlurController {
         }
     }
 
-    fun clear(window: Window? = attachedWindow) {
+    fun clear() {
+        removeNavigationTint()
+        val window = attachedWindow
+        attachedWindow = null
+        detachListener(window)
+        isBlurActive = false
+        IosGlassFactory.isWindowBlurActive = false
+        updateSurfaceBlurFlag(trackedFrame, false)
         trackedRoot?.removeOnLayoutChangeListener(layoutListener)
         trackedRoot = null
         trackedFrame?.removeOnLayoutChangeListener(layoutListener)
         trackedFrame = null
-        detachListener(window)
-        IosGlassFactory.isWindowBlurActive = false
-        if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                window.setBackgroundBlurRadius(0)
-                window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            }
-        }
-        if (window === attachedWindow) {
-            attachedWindow = null
-        }
+        if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) disableBlur(window)
     }
 
     private fun detachListener(window: Window?) {

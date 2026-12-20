@@ -197,6 +197,7 @@
             <enum name="RoundedBase" value="3" />
             <enum name="RoundedBaseBorder" value="4" />
             <enum name="IosGlass" value="5" />
+            <enum name="Opal" value="6" />
         </attr>
         <!-- Touch position correction -->
         <attr name="touchPositionCorrectionData" format="reference" />
@@ -351,6 +352,7 @@
             <enum name="RoundedBase" value="3" />
             <enum name="RoundedBaseBorder" value="4" />
             <enum name="IosGlass" value="5" />
+            <enum name="Opal" value="6" />
         </attr>
         <attr name="navigateNext" format="boolean" />
         <attr name="navigatePrevious" format="boolean" />

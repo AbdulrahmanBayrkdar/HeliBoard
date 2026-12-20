@@ -8,11 +8,13 @@ package helium314.keyboard.latin;
 
 import android.content.Context;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Vibrator;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 
 import helium314.keyboard.event.HapticEvent;
+import helium314.keyboard.keyboard.KeyboardTheme;
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.settings.SettingsValues;
@@ -56,7 +58,7 @@ public final class AudioAndHapticFeedbackManager {
         final View viewToPerformHapticFeedbackOn,
         final HapticEvent hapticEvent
     ) {
-        performHapticFeedback(viewToPerformHapticFeedbackOn, hapticEvent);
+        performHapticFeedback(viewToPerformHapticFeedbackOn, hapticEvent, code);
         performAudioFeedback(code, hapticEvent);
     }
 
@@ -99,6 +101,10 @@ public final class AudioAndHapticFeedbackManager {
     }
 
     public void performHapticFeedback(final View viewToPerformHapticFeedbackOn, final HapticEvent hapticEvent) {
+        performHapticFeedback(viewToPerformHapticFeedbackOn, hapticEvent, 0);
+    }
+
+    private void performHapticFeedback(final View viewToPerformHapticFeedbackOn, final HapticEvent hapticEvent, final int code) {
         if (!mSettingsValues.mVibrateOn || (mDoNotDisturb && !mSettingsValues.mVibrateInDndMode)) {
             return;
         }
@@ -112,8 +118,18 @@ public final class AudioAndHapticFeedbackManager {
         }
         // Go ahead with the system default
         if (viewToPerformHapticFeedbackOn != null) {
+            int feedback = hapticEvent.feedbackConstant;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hapticEvent == HapticEvent.KEY_PRESS
+                    && KeyboardTheme.STYLE_OPAL.equals(mSettingsValues.mColors.getThemeStyle())) {
+                feedback = switch (code) {
+                    case Constants.CODE_ENTER -> HapticFeedbackConstants.CONFIRM;
+                    case KeyCode.DELETE -> HapticFeedbackConstants.CLOCK_TICK;
+                    case Constants.CODE_SPACE -> HapticFeedbackConstants.VIRTUAL_KEY;
+                    default -> feedback;
+                };
+            }
             viewToPerformHapticFeedbackOn.performHapticFeedback(
-                    hapticEvent.feedbackConstant,
+                    feedback,
                     HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         }
     }

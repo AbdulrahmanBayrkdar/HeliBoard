@@ -628,7 +628,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onDestroy() {
-        mIosGlassBlurController.clear(getWindow() != null ? getWindow().getWindow() : null);
+        mIosGlassBlurController.clear();
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
@@ -959,7 +959,7 @@ public class LatinIME extends InputMethodService implements
         super.onWindowHidden();
         Log.i(TAG, "onWindowHidden");
         closeMainKeyboard();
-        // Do NOT call mIosGlassBlurController.clear(window) here — mutating Window.setBackgroundDrawable
+        // Do NOT call mIosGlassBlurController.clear() here — mutating Window.setBackgroundDrawable
         // while the IME window is hiding triggers a DecorView relayout that can leave a blank white
         // IME inset gap stuck in the host app (e.g. after pressing Login). SurfaceFlinger hides the
         // window blur automatically when the window hides; clear() still runs in onDestroy().
@@ -1174,8 +1174,12 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void updateFullscreenMode() {
+        final boolean wasFullscreen = isFullscreenMode();
         super.updateFullscreenMode();
         mKeyboardSwitcher.updateSoftInputWindowLayoutParameters();
+        if (wasFullscreen != isFullscreenMode() && mKeyboardSwitcher.getInputRootView() != null) {
+            updateIosGlassWindowBlur();
+        }
     }
 
     @Override
@@ -1700,12 +1704,14 @@ public class LatinIME extends InputMethodService implements
         // Only enable cross-window blur when the IME window is docked (WRAP_CONTENT) so the
         // host app above is never blurred. Floating mode uses the frosted glass fallback.
         final boolean enableGlassBlur = sv != null
-                && KeyboardTheme.STYLE_IOS_GLASS.equals(sv.mColors.getThemeStyle())
+                && KeyboardTheme.isGlassStyle(sv.mColors.getThemeStyle())
                 && !sv.mColors.getHasBackgroundImage()
                 && !isFloating
                 && !isFullscreenMode()
                 && !isEmojiSearch();
-        mIosGlassBlurController.apply(window, mKeyboardSwitcher.getInputRootView(), enableGlassBlur, isFloating);
+        final boolean tintNavigation = enableGlassBlur && sv.mCustomNavBarColor
+                && Build.VERSION.SDK_INT >= 35 && KeyboardTheme.STYLE_OPAL.equals(sv.mColors.getThemeStyle());
+        mIosGlassBlurController.apply(window, mKeyboardSwitcher.getInputRootView(), enableGlassBlur, isFloating, tintNavigation);
     }
 
     // slightly modified from Simple Keyboard: https://github.com/rkkr/simple-keyboard/blob/master/app/src/main/java/rkr/simplekeyboard/inputmethod/latin/LatinIME.java
@@ -1719,10 +1725,10 @@ public class LatinIME extends InputMethodService implements
         if (window == null)
             return;
         mOriginalNavBarColor = window.getNavigationBarColor();
-        window.setNavigationBarColor(color);
+        window.setNavigationBarColor(mIosGlassBlurController.getDrawsNavigationTint() ? Color.TRANSPARENT : color);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             mOriginalNavBarContrastEnforced = window.isNavigationBarContrastEnforced();
-            if (KeyboardTheme.STYLE_IOS_GLASS.equals(settingsValues.mColors.getThemeStyle())) {
+            if (KeyboardTheme.isGlassStyle(settingsValues.mColors.getThemeStyle())) {
                 window.setNavigationBarContrastEnforced(false);
             }
         }

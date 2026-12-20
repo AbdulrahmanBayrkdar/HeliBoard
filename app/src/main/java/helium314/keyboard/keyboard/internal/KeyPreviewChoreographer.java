@@ -93,7 +93,7 @@ public final class KeyPreviewChoreographer {
     private void placeKeyPreview(Key key, KeyPreviewView keyPreviewView, KeyboardIconsSet iconsSet,
             KeyDrawParams drawParams, int fullKeyboardViewWidth, int[] originCoords) {
         final Colors colors = Settings.getValues().mColors;
-        final boolean isIosGlass = KeyboardTheme.STYLE_IOS_GLASS.equals(colors.getThemeStyle());
+        final boolean isIosGlass = KeyboardTheme.isGlassStyle(colors.getThemeStyle());
         if (isIosGlass) {
             colors.setBackground(keyPreviewView, ColorType.KEY_PREVIEW_BACKGROUND);
         }

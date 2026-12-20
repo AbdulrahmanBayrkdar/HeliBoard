@@ -607,6 +607,18 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
             return true;
         }
         tracker.processMotionEvent(event, mKeyDetector);
+        if (mIsOpal) {
+            // Use the tracker's actual key, so drag hysteresis and swipe typing stay unchanged.
+            final int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                updateOpalTouch(tracker.getKey(), event.getX(index), event.getY(index), event.getEventTime(), true);
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                for (int i = 0; i < event.getPointerCount(); i++) {
+                    final PointerTracker pointer = PointerTracker.getPointerTracker(event.getPointerId(i));
+                    updateOpalTouch(pointer.getKey(), event.getX(i), event.getY(i), event.getEventTime(), false);
+                }
+            }
+        }
         return true;
     }
 
@@ -822,7 +834,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         }
         else
             spaceText = layoutLanguageOnSpacebar(paint, keyboard.mId.getSubtype(), width);
-        paint.setTypeface(KeyboardTheme.STYLE_IOS_GLASS.equals(Settings.getValues().mColors.getThemeStyle())
+        paint.setTypeface(KeyboardTheme.isGlassStyle(Settings.getValues().mColors.getThemeStyle())
                 ? KeyboardTypeface.resolveForIosGlass(spaceText, false)
                 : KeyboardTypeface.resolve(spaceText, Typeface.DEFAULT));
         // Draw language text with shadow

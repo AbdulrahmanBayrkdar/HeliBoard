@@ -134,7 +134,7 @@ fun InputMethodService.updateSoftInputWindowLayoutParameters(inputView: View?) {
     val wrapToKeyboard = !isFullscreenMode
         && !sv.mIsFloatingKeyboard
         && !isEmojiSearch
-        && sv.mColors.themeStyle == KeyboardTheme.STYLE_IOS_GLASS
+        && KeyboardTheme.isGlassStyle(sv.mColors.themeStyle)
         && !sv.mColors.hasBackgroundImage
 
     val windowHeight = if (wrapToKeyboard) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT

@@ -57,7 +57,7 @@ public class KeyPreviewView extends TextView {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, key.selectPreviewTextSize(drawParams)
                 * Settings.getValues().mFontSizeMultiplier);
         final String previewLabel = key.getPreviewLabel();
-        if (KeyboardTheme.STYLE_IOS_GLASS.equals(Settings.getValues().mColors.getThemeStyle())) {
+        if (KeyboardTheme.isGlassStyle(Settings.getValues().mColors.getThemeStyle())) {
             final boolean useMedium = key.hasFunctionalBackground()
                     || key.hasActionKeyBackground()
                     || KeyboardTypeface.isUppercaseLabel(previewLabel);

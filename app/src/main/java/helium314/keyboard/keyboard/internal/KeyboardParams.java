@@ -228,7 +228,8 @@ public class KeyboardParams {
                     R.styleable.Keyboard_keyboardBottomPadding, height, height, 0)
                     * sv.mBottomPaddingScale);
             final float effectiveSidePaddingScale =
-                    (mThemeId == KeyboardTheme.THEME_ID_IOS_GLASS && sv.mSidePaddingScale == 0f)
+                    ((mThemeId == KeyboardTheme.THEME_ID_IOS_GLASS || mThemeId == KeyboardTheme.THEME_ID_OPAL)
+                            && sv.mSidePaddingScale == 0f)
                             ? 0.025f
                             : sv.mSidePaddingScale;
             mLeftPadding = (int) (keyboardAttr.getFraction(
