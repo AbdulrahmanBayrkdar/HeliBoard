@@ -78,16 +78,31 @@ public final class ResourceUtils {
 
     public static int getDefaultKeyboardHeight(final Resources res, final boolean showsNumberRow) {
         final DisplayMetrics dm = res.getDisplayMetrics();
-        final float keyboardHeight = res.getDimension(R.dimen.config_default_keyboard_height) * (showsNumberRow ? 1.33f : 1f);
-        final float maxKeyboardHeight = res.getFraction(
-                R.fraction.config_max_keyboard_height, dm.heightPixels, dm.heightPixels);
-        float minKeyboardHeight = res.getFraction(
-                R.fraction.config_min_keyboard_height, dm.heightPixels, dm.heightPixels);
-        if (minKeyboardHeight < 0.0f) {
-            // Specified fraction was negative, so it should be calculated against display
-            // width.
-            minKeyboardHeight = -res.getFraction(
-                    R.fraction.config_min_keyboard_height, dm.widthPixels, dm.widthPixels);
+        final float widthDp = dm.widthPixels / dm.density;
+        final float heightDp = dm.heightPixels / dm.density;
+        final boolean isLargeScreen = widthDp >= 560f && Math.min(widthDp, heightDp) >= 500f;
+        final float baseHeight = res.getDimension(R.dimen.config_default_keyboard_height);
+        final float keyboardHeight;
+        final float maxKeyboardHeight;
+        float minKeyboardHeight;
+        if (isLargeScreen) {
+            // Keep unfolded foldable & tablet keyboards sleek and ergonomic instead of filling half the screen
+            final float targetHeightPx = showsNumberRow ? Math.min(baseHeight * 1.12f, 296f * dm.density) : Math.min(baseHeight, 250f * dm.density);
+            keyboardHeight = targetHeightPx;
+            maxKeyboardHeight = dm.heightPixels * 0.38f;
+            minKeyboardHeight = Math.min(220f * dm.density, maxKeyboardHeight);
+        } else {
+            keyboardHeight = baseHeight * (showsNumberRow ? 1.33f : 1f);
+            maxKeyboardHeight = res.getFraction(
+                    R.fraction.config_max_keyboard_height, dm.heightPixels, dm.heightPixels);
+            minKeyboardHeight = res.getFraction(
+                    R.fraction.config_min_keyboard_height, dm.heightPixels, dm.heightPixels);
+            if (minKeyboardHeight < 0.0f) {
+                // Specified fraction was negative, so it should be calculated against display
+                // width.
+                minKeyboardHeight = -res.getFraction(
+                        R.fraction.config_min_keyboard_height, dm.widthPixels, dm.widthPixels);
+            }
         }
         // Keyboard height will not exceed maxKeyboardHeight and will not be less than
         // minKeyboardHeight.

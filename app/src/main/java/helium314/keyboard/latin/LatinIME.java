@@ -7,6 +7,7 @@
 package helium314.keyboard.latin;
 
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
@@ -22,9 +23,12 @@ import android.view.View;
 import android.view.Window;
 import android.view.inputmethod.CompletionInfo;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InlineSuggestion;
 import android.view.inputmethod.InlineSuggestionsRequest;
 import android.view.inputmethod.InlineSuggestionsResponse;
+import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodSubtype;
 
 import helium314.keyboard.accessibility.AccessibilityUtils;
@@ -44,7 +48,9 @@ import helium314.keyboard.event.InputTransaction;
 import helium314.keyboard.keyboard.KeyboardId;
 import helium314.keyboard.keyboard.KeyboardLayoutSet;
 import helium314.keyboard.keyboard.KeyboardSwitcher;
+import helium314.keyboard.keyboard.KeyboardTheme;
 import helium314.keyboard.keyboard.MainKeyboardView;
+import helium314.keyboard.keyboard.internal.IosGlassWindowBlurController;
 import helium314.keyboard.latin.common.ColorType;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.common.InputPointers;
@@ -59,6 +65,9 @@ import helium314.keyboard.latin.suggestions.SuggestedWords;
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo;
 import helium314.keyboard.latin.suggestions.SuggestionStripView;
 import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor;
+import helium314.keyboard.latin.tools.AiSettings;
+import helium314.keyboard.latin.tools.PasswordManagerHelper;
+import helium314.keyboard.latin.tools.ToolPanelType;
 import helium314.keyboard.latin.touchinputconsumer.GestureConsumer;
 import helium314.keyboard.latin.utils.ColorUtilKt;
 import helium314.keyboard.latin.utils.GestureDataGatheringKt;
@@ -107,6 +116,8 @@ public class LatinIME extends InputMethodService implements
     public final KeyboardActionListener mKeyboardActionListener;
     private int mOriginalNavBarColor = 0;
     private int mOriginalNavBarFlags = 0;
+    private boolean mOriginalNavBarContrastEnforced = true;
+    private final IosGlassWindowBlurController mIosGlassBlurController = new IosGlassWindowBlurController();
 
     // UIHandler is needed when creating InputLogic
     public final UIHandler mHandler = new UIHandler(this);
@@ -486,6 +497,9 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onCreate() {
+        // Use a translucent IME window theme so Android 12+ Window#setBackgroundBlurRadius
+        // activates genuine cross-window GPU blur behind the iOS Glass keyboard sheet.
+        setTheme(R.style.Theme_HeliBoard_InputMethod);
         mSettings.startListener();
         KeyboardIconsSet.Companion.getInstance().loadIcons(this);
         mRichImm = RichInputMethodManager.getInstance();
@@ -614,6 +628,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onDestroy() {
+        mIosGlassBlurController.clear(getWindow() != null ? getWindow().getWindow() : null);
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
@@ -653,8 +668,16 @@ public class LatinIME extends InputMethodService implements
                 cleanupInternalStateForFinishInput();
             }
         }
-        // KeyboardSwitcher will check by itself if theme update is necessary
-        mKeyboardSwitcher.updateKeyboardTheme(KtxKt.getDisplayContext(this));
+        // KeyboardSwitcher checks if theme, dark/light mode, or foldable screen dimensions changed
+        mDisplayContext = KtxKt.getDisplayContext(this);
+        final boolean themeUpdated = mKeyboardSwitcher.updateKeyboardTheme(mDisplayContext);
+        if (themeUpdated && isInputViewShown() && settingsValues.mDisplayOrientation == conf.orientation) {
+            loadSettings();
+            mKeyboardSwitcher.updateSoftInputWindowLayoutParameters();
+            updateIosGlassWindowBlur();
+            setNavigationBarColor();
+            mKeyboardSwitcher.reloadMainKeyboard();
+        }
         super.onConfigurationChanged(conf);
     }
 
@@ -677,6 +700,10 @@ public class LatinIME extends InputMethodService implements
         // updateSoftInputWindowLayoutParameters needs to happen after setInputView
         mKeyboardSwitcher.updateSoftInputWindowLayoutParameters();
         updateSuggestionStripView(view);
+        updateIosGlassWindowBlur();
+        if (isInputViewShown()) {
+            setNavigationBarColor();
+        }
     }
 
     public void updateSuggestionStripView(View view) {
@@ -921,6 +948,7 @@ public class LatinIME extends InputMethodService implements
         super.onWindowShown();
         if (isInputViewShown()) {
             mKeyboardSwitcher.onWindowShown();
+            updateIosGlassWindowBlur();
             setNavigationBarColor();
             workaroundForHuaweiStatusBarIssue();
         }
@@ -931,6 +959,10 @@ public class LatinIME extends InputMethodService implements
         super.onWindowHidden();
         Log.i(TAG, "onWindowHidden");
         closeMainKeyboard();
+        // Do NOT call mIosGlassBlurController.clear(window) here — mutating Window.setBackgroundDrawable
+        // while the IME window is hiding triggers a DecorView relayout that can leave a blank white
+        // IME inset gap stuck in the host app (e.g. after pressing Login). SurfaceFlinger hides the
+        // window blur automatically when the window hides; clear() still runs in onDestroy().
         clearNavigationBarColor();
     }
 
@@ -945,6 +977,9 @@ public class LatinIME extends InputMethodService implements
     void onFinishInputViewInternal(final boolean finishingInput) {
         super.onFinishInputView(finishingInput);
         Log.i(TAG, "onFinishInputView");
+        if (finishingInput) {
+            mKeyboardSwitcher.dismissToolsPanel(false);
+        }
         cleanupInternalStateForFinishInput();
     }
 
@@ -1027,7 +1062,7 @@ public class LatinIME extends InputMethodService implements
     public void hideWindow() {
         Log.i(TAG, "hideWindow");
         if (hasSuggestionStripView() && mSettings.getCurrent().mToolbarMode == ToolbarMode.EXPANDABLE)
-            mSuggestionStripView.setToolbarVisibility(false);
+            mSuggestionStripView.setToolbarVisibility(false, false);
         mKeyboardSwitcher.onHideWindow();
 
         if (TRACE) Debug.stopMethodTracing();
@@ -1243,13 +1278,119 @@ public class LatinIME extends InputMethodService implements
     // This method is public for testability of LatinIME, but also in the future it should
     // completely replace #onCodeInput.
     public void onEvent(@NonNull final Event event) {
-        if (KeyCode.VOICE_INPUT == event.getKeyCode()) {
+        final int code = event.getKeyCode();
+        if (handleLiquidGlassToolKey(code)) {
+            return;
+        }
+        if (KeyCode.VOICE_INPUT == code) {
             mRichImm.switchToShortcutIme(this);
         }
         InputTransaction completeInputTransaction =
                 mInputLogic.onCodeInput(mSettings.getCurrent(), event, mKeyboardSwitcher.getKeyboardCapsMode(), mHandler);
         updateStateAfterInputTransaction(completeInputTransaction);
         mKeyboardSwitcher.onEvent(event, getCurrentAutoCapsState(), getCurrentRecapitalizeState());
+    }
+
+    private boolean handleLiquidGlassToolKey(final int code) {
+        return switch (code) {
+            case KeyCode.AI_ASSISTANT -> {
+                mKeyboardSwitcher.showToolsPanel(ToolPanelType.AI_ASSISTANT);
+                yield true;
+            }
+            case KeyCode.TRANSLATE -> {
+                mKeyboardSwitcher.showToolsPanel(ToolPanelType.TRANSLATE);
+                yield true;
+            }
+            case KeyCode.MORE_TOOLS -> {
+                mKeyboardSwitcher.showToolsPanel(ToolPanelType.MORE_TOOLS);
+                yield true;
+            }
+            case KeyCode.HANDWRITING -> {
+                mKeyboardSwitcher.showToolsPanel(ToolPanelType.HANDWRITING);
+                yield true;
+            }
+            case KeyCode.KEYBOARD_MODE -> {
+                mKeyboardSwitcher.showToolsPanel(ToolPanelType.MODE);
+                yield true;
+            }
+            case KeyCode.PASSWORD_MANAGER -> {
+                final String mode = AiSettings.INSTANCE.getDefaultPassManager(this);
+                if (!AiSettings.PASS_MODE_HUB.equals(mode)
+                        && PasswordManagerHelper.INSTANCE.launchManager(this, mode)) {
+                    yield true;
+                }
+                mKeyboardSwitcher.showToolsPanel(ToolPanelType.PASS_HUB);
+                yield true;
+            }
+            case KeyCode.PASSWORD_MANAGER_DIRECT -> {
+                final String mode = AiSettings.INSTANCE.getDefaultPassManager(this);
+                final String target = AiSettings.PASS_MODE_HUB.equals(mode) ? AiSettings.PASS_MODE_BITWARDEN : mode;
+                if (!PasswordManagerHelper.INSTANCE.launchManager(this, target)) {
+                    mKeyboardSwitcher.showToolsPanel(ToolPanelType.PASS_HUB);
+                }
+                yield true;
+            }
+            default -> false;
+        };
+    }
+
+    @NonNull
+    public kotlin.Pair<String, Boolean> getCurrentFieldTextForTools() {
+        final InputConnection ic = getCurrentInputConnection();
+        if (ic == null) {
+            return new kotlin.Pair<>("", false);
+        }
+        final CharSequence selected = ic.getSelectedText(0);
+        if (selected != null && selected.length() > 0) {
+            return new kotlin.Pair<>(selected.toString(), true);
+        }
+        final ExtractedText extracted = ic.getExtractedText(new ExtractedTextRequest(), 0);
+        if (extracted != null && extracted.text != null && extracted.text.length() > 0) {
+            return new kotlin.Pair<>(extracted.text.toString(), false);
+        }
+        final CharSequence before = ic.getTextBeforeCursor(1500, 0);
+        final CharSequence after = ic.getTextAfterCursor(1500, 0);
+        final String combined = (before != null ? before.toString() : "")
+                + (after != null ? after.toString() : "");
+        return new kotlin.Pair<>(combined, false);
+    }
+
+    public void replaceFieldTextForTools(@NonNull final String newText, final boolean wasSelection) {
+        final InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        ic.beginBatchEdit();
+        try {
+            ic.finishComposingText();
+            if (wasSelection) {
+                ic.commitText(newText, 1);
+            } else {
+                final CharSequence before = ic.getTextBeforeCursor(2000, 0);
+                final CharSequence after = ic.getTextAfterCursor(2000, 0);
+                final int beforeLen = before != null ? before.length() : 0;
+                final int afterLen = after != null ? after.length() : 0;
+                if (beforeLen > 0 || afterLen > 0) {
+                    ic.deleteSurroundingText(beforeLen, afterLen);
+                }
+                ic.commitText(newText, 1);
+            }
+        } finally {
+            ic.endBatchEdit();
+        }
+        mInputLogic.restartSuggestionsOnWordTouchedByCursor(mSettings.getCurrent());
+    }
+
+    public void sendToolBackspace() {
+        onCodeInput(KeyCode.DELETE, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false);
+    }
+
+    public void sendToolEnter() {
+        onCodeInput(Constants.CODE_ENTER, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false);
+    }
+
+    @NonNull
+    public String getCurrentLanguageTagForTools() {
+        final Locale locale = mRichImm.getCurrentSubtypeLocale();
+        return locale != null ? locale.getLanguage() : "de";
     }
 
     public void onTextInput(@Nullable String rawText) {
@@ -1551,6 +1692,22 @@ public class LatinIME extends InputMethodService implements
         return EmojiSearchActivity.Companion.decodePrivateImeOptions(getCurrentInputEditorInfo()).height();
     }
 
+    public void updateIosGlassWindowBlur() {
+        final Dialog dialog = getWindow();
+        final Window window = dialog != null ? dialog.getWindow() : null;
+        final SettingsValues sv = mSettings.getCurrent();
+        final boolean isFloating = sv != null && sv.mIsFloatingKeyboard;
+        // Only enable cross-window blur when the IME window is docked (WRAP_CONTENT) so the
+        // host app above is never blurred. Floating mode uses the frosted glass fallback.
+        final boolean enableGlassBlur = sv != null
+                && KeyboardTheme.STYLE_IOS_GLASS.equals(sv.mColors.getThemeStyle())
+                && !sv.mColors.getHasBackgroundImage()
+                && !isFloating
+                && !isFullscreenMode()
+                && !isEmojiSearch();
+        mIosGlassBlurController.apply(window, mKeyboardSwitcher.getInputRootView(), enableGlassBlur, isFloating);
+    }
+
     // slightly modified from Simple Keyboard: https://github.com/rkkr/simple-keyboard/blob/master/app/src/main/java/rkr/simplekeyboard/inputmethod/latin/LatinIME.java
     // todo: see also the comment for clearNavigationBarColor
     private void setNavigationBarColor() {
@@ -1563,6 +1720,12 @@ public class LatinIME extends InputMethodService implements
             return;
         mOriginalNavBarColor = window.getNavigationBarColor();
         window.setNavigationBarColor(color);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            mOriginalNavBarContrastEnforced = window.isNavigationBarContrastEnforced();
+            if (KeyboardTheme.STYLE_IOS_GLASS.equals(settingsValues.mColors.getThemeStyle())) {
+                window.setNavigationBarContrastEnforced(false);
+            }
+        }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O)
             return;
@@ -1587,6 +1750,9 @@ public class LatinIME extends InputMethodService implements
             return;
         }
         window.setNavigationBarColor(mOriginalNavBarColor);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.setNavigationBarContrastEnforced(mOriginalNavBarContrastEnforced);
+        }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O)
             return;

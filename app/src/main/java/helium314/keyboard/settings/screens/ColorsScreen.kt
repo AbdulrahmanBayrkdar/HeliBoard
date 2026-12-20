@@ -266,8 +266,10 @@ val colorPrefsAndResIds = listOf(
 )
 
 private fun getColorPrefsToHideInitially(prefs: SharedPreferences): List<String> {
+    val hasBorders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS) ||
+            prefs.getString(Settings.PREF_THEME_STYLE, Defaults.PREF_THEME_STYLE) == KeyboardTheme.STYLE_IOS_GLASS
     return listOf(KeyboardTheme.COLOR_SUGGESTION_TEXT, KeyboardTheme.COLOR_SPACEBAR_TEXT, KeyboardTheme.COLOR_GESTURE) +
-            if (prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, false)) listOf(KeyboardTheme.COLOR_SPACEBAR_TEXT)
+            if (hasBorders) listOf(KeyboardTheme.COLOR_SPACEBAR_TEXT)
             else listOf(KeyboardTheme.COLOR_FUNCTIONAL_KEYS)
 }
 

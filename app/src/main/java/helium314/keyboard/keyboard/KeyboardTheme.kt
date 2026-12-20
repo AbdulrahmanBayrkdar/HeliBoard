@@ -47,8 +47,11 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         const val STYLE_MATERIAL = "Material"
         const val STYLE_HOLO = "Holo"
         const val STYLE_ROUNDED = "Rounded"
+        const val STYLE_IOS_GLASS = "IosGlass"
 
         // new themes that are just colors
+        const val THEME_IOS_GLASS_LIGHT = "ios_glass_light"
+        const val THEME_IOS_GLASS_DARK = "ios_glass_dark"
         const val THEME_LIGHT = "light"
         const val THEME_HOLO_WHITE = "holo_white"
         const val THEME_DARK = "dark"
@@ -66,6 +69,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         const val THEME_SAND = "sand"
         const val THEME_VIOLETTE = "violette"
         fun getAvailableDefaultColors(prefs: SharedPreferences, isNight: Boolean) = listOfNotNull(
+            if (!isNight) THEME_IOS_GLASS_LIGHT else null, THEME_IOS_GLASS_DARK,
             if (!isNight) THEME_LIGHT else null, THEME_DARK,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) THEME_DYNAMIC else null,
             if (prefs.getString(Settings.PREF_THEME_STYLE, Defaults.PREF_THEME_STYLE) == STYLE_HOLO) THEME_HOLO_WHITE else null,
@@ -82,7 +86,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             if (!isNight) THEME_SAND else null,
             THEME_VIOLETTE
         )
-        val STYLES = arrayOf(STYLE_MATERIAL, STYLE_HOLO, STYLE_ROUNDED)
+        val STYLES = arrayOf(STYLE_IOS_GLASS, STYLE_MATERIAL, STYLE_HOLO, STYLE_ROUNDED)
 
         // These should be aligned with Keyboard.themeId and Keyboard.Case.keyboardTheme
         // attributes' values in attrs.xml.
@@ -91,14 +95,16 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         private const val THEME_ID_LXX_BASE_BORDER = 2
         private const val THEME_ID_ROUNDED_BASE = 3
         private const val THEME_ID_ROUNDED_BASE_BORDER = 4
-        private const val DEFAULT_THEME_ID = THEME_ID_LXX_BASE
+        const val THEME_ID_IOS_GLASS = 5
+        private const val DEFAULT_THEME_ID = THEME_ID_IOS_GLASS
 
         private val KEYBOARD_THEMES = arrayOf(
             KeyboardTheme(THEME_ID_HOLO_BASE, R.style.KeyboardTheme_HoloBase),
             KeyboardTheme(THEME_ID_LXX_BASE, R.style.KeyboardTheme_LXX_Base),
             KeyboardTheme(THEME_ID_LXX_BASE_BORDER, R.style.KeyboardTheme_LXX_Base_Border),
             KeyboardTheme(THEME_ID_ROUNDED_BASE, R.style.KeyboardTheme_Rounded_Base),
-            KeyboardTheme(THEME_ID_ROUNDED_BASE_BORDER, R.style.KeyboardTheme_Rounded_Base_Border)
+            KeyboardTheme(THEME_ID_ROUNDED_BASE_BORDER, R.style.KeyboardTheme_Rounded_Base_Border),
+            KeyboardTheme(THEME_ID_IOS_GLASS, R.style.KeyboardTheme_IosGlass)
         )
 
         // named colors, with names from old settings
@@ -121,6 +127,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             val matchingId = when (style) {
                 STYLE_HOLO -> THEME_ID_HOLO_BASE
                 STYLE_ROUNDED -> if (borders) THEME_ID_ROUNDED_BASE_BORDER else THEME_ID_ROUNDED_BASE
+                STYLE_IOS_GLASS -> THEME_ID_IOS_GLASS
                 else -> if (borders) THEME_ID_LXX_BASE_BORDER else THEME_ID_LXX_BASE
             }
             return KEYBOARD_THEMES.firstOrNull { it.themeId == matchingId } ?: KEYBOARD_THEMES[DEFAULT_THEME_ID]
@@ -145,9 +152,39 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         }
 
         private fun getThemeColors(themeName: String, themeStyle: String, context: Context, prefs: SharedPreferences, isNight: Boolean): Colors {
-            val hasBorders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
+            val hasBorders = themeStyle == STYLE_IOS_GLASS || prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
             val backgroundImage = Settings.readUserBackgroundImage(context, isNight)
             return when (themeName) {
+                THEME_IOS_GLASS_LIGHT -> DefaultColors(
+                    themeStyle,
+                    hasBorders,
+                    accent = "#E6007AFF".toColorInt(),
+                    background = "#B8E6EAF0".toColorInt(),
+                    keyBackground = "#EBFFFFFF".toColorInt(),
+                    functionalKey = "#BFC9D3E0".toColorInt(),
+                    spaceBar = "#EBFFFFFF".toColorInt(),
+                    keyText = "#FF111318".toColorInt(),
+                    keyHintText = "#821C222D".toColorInt(),
+                    suggestionText = "#FF111318".toColorInt(),
+                    spaceBarText = "#7A1C222D".toColorInt(),
+                    gesture = "#FF007AFF".toColorInt(),
+                    keyboardBackground = backgroundImage
+                )
+                THEME_IOS_GLASS_DARK -> DefaultColors(
+                    themeStyle,
+                    hasBorders,
+                    accent = "#E60A84FF".toColorInt(),
+                    background = "#B816171C".toColorInt(),
+                    keyBackground = "#3DFFFFFF".toColorInt(),
+                    functionalKey = "#27FFFFFF".toColorInt(),
+                    spaceBar = "#3DFFFFFF".toColorInt(),
+                    keyText = "#F7FFFFFF".toColorInt(),
+                    keyHintText = "#78FFFFFF".toColorInt(),
+                    suggestionText = "#F7FFFFFF".toColorInt(),
+                    spaceBarText = "#72FFFFFF".toColorInt(),
+                    gesture = "#FF0A84FF".toColorInt(),
+                    keyboardBackground = backgroundImage
+                )
                 THEME_DYNAMIC -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) DynamicColors(context, themeStyle, hasBorders, backgroundImage)
                     else getThemeColors(THEME_LIGHT, themeStyle, context, prefs, isNight)

@@ -102,7 +102,25 @@ public final class EmojiPageKeyboardView extends KeyboardView implements
         super(context, attrs, defStyle);
         mHandler = new Handler();
 
-        mPopupKeysPlacerView = new FrameLayout(context, attrs);
+        mPopupKeysPlacerView = new FrameLayout(context, attrs) {
+            @Override
+            protected void onMeasure(final int widthMeasureSpec, final int heightMeasureSpec) {
+                if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY) {
+                    final android.view.ViewParent parent = getParent();
+                    if (parent instanceof ViewGroup vg && vg.getChildCount() > 0) {
+                        final View sibling = vg.getChildAt(0);
+                        if (sibling != null && sibling != this && sibling.getMeasuredHeight() > 0) {
+                            super.onMeasure(
+                                    widthMeasureSpec,
+                                    MeasureSpec.makeMeasureSpec(sibling.getMeasuredHeight(), MeasureSpec.EXACTLY)
+                            );
+                            return;
+                        }
+                    }
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            }
+        };
 
         final TypedArray keyboardViewAttr = context.obtainStyledAttributes(attrs,
                 R.styleable.MainKeyboardView, defStyle, R.style.MainKeyboardView);

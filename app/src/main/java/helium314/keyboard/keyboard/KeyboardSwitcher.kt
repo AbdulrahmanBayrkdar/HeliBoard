@@ -28,6 +28,7 @@ import helium314.keyboard.keyboard.KeyboardLayoutSet.Companion.KeyboardLayoutSet
 import helium314.keyboard.keyboard.KeyboardTheme.Companion.getKeyboardTheme
 import helium314.keyboard.keyboard.clipboard.ClipboardHistoryView
 import helium314.keyboard.keyboard.emoji.EmojiPalettesView
+import helium314.keyboard.keyboard.internal.IosGlassAnimations
 import helium314.keyboard.keyboard.internal.KeyboardState
 import helium314.keyboard.keyboard.internal.LayoutDirective
 import helium314.keyboard.keyboard.internal.ShiftMode
@@ -42,9 +43,12 @@ import helium314.keyboard.latin.databinding.InputViewBinding
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.settings.setFloatingKeyboardEnabled
+import helium314.keyboard.latin.tools.IosGlassToolsOverlay
+import helium314.keyboard.latin.tools.ToolPanelType
+import helium314.keyboard.latin.tools.ToolsOverlayCallbacks
 import helium314.keyboard.latin.utils.CapsModeUtils
 import helium314.keyboard.latin.utils.FloatingKeyboardUtils
-import helium314.keyboard.latin.utils.FoldableUtils.isFolded
+import helium314.keyboard.latin.utils.FoldableUtils
 import helium314.keyboard.latin.utils.LanguageOnSpacebarUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.RecapitalizeMode
@@ -83,6 +87,8 @@ class KeyboardSwitcher private constructor() {
         return view
     }
     private var emojiPalettes: EmojiPalettesView? = null
+    private var toolsOverlay: IosGlassToolsOverlay? = null
+    val isShowingToolsPanel get() = toolsOverlay?.visibility == View.VISIBLE
 
     // created on init, i.e. only available when set as active input method
     private lateinit var latinIME: LatinIME
@@ -96,6 +102,7 @@ class KeyboardSwitcher private constructor() {
     private var keyboardLayoutSet: KeyboardLayoutSet? = null
 
     val mainKeyboardView get() = inputView?.keyboardView
+    val inputRootView: View? get() = inputView?.root
     val keyboard get() = mainKeyboardView?.keyboard
     val wrapperView get() = inputView?.wrapperView
     val stripContainer get() = inputView?.stripContainer
@@ -141,6 +148,7 @@ class KeyboardSwitcher private constructor() {
         this.inputView = inputView
         emojiPalettes = null
         clipboardHistory = null
+        toolsOverlay = null
         inputView.wrapperView.keyboardActionListener = latinIME.mKeyboardActionListener
         inputView.keyboardView.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled)
         inputView.keyboardView.setKeyboardActionListener(latinIME.mKeyboardActionListener)
@@ -167,7 +175,7 @@ class KeyboardSwitcher private constructor() {
         }
     }
 
-    fun updateKeyboardTheme(displayContext: Context) {
+    fun updateKeyboardTheme(displayContext: Context): Boolean {
         val themeUpdated = updateKeyboardThemeAndContextThemeWrapper(displayContext, getKeyboardTheme(displayContext))
         if (themeUpdated) {
             val settings = Settings.getInstance()
@@ -177,21 +185,29 @@ class KeyboardSwitcher private constructor() {
             && (latinIME.hasSuggestionStripView() == (Settings.getValues().mToolbarMode == ToolbarMode.HIDDEN || latinIME.isEmojiSearch))) {
             latinIME.updateSuggestionStripView(inputView!!.root)
         }
+        return themeUpdated
     }
 
-    // variables to determine whether a reload is necessary (usually because of theme switch)
+    // variables to determine whether a reload is necessary (usually because of theme switch or fold/unfold)
     private var keyboardTheme: KeyboardTheme? = null
     private var currentUiMode = 0
     private var currentOrientation = 0
     private var currentDpi = 0
+    private var currentScreenWidthDp = 0
+    private var currentScreenHeightDp = 0
+    private var currentFoldedState = false
     private var themeNeedsReload = false
     private fun updateKeyboardThemeAndContextThemeWrapper(context: Context, theme: KeyboardTheme): Boolean {
         val res = context.resources
         val conf = res.configuration
+        val effectiveFolded = FoldableUtils.isEffectivelyFolded(res)
         if (themeNeedsReload
             || theme != keyboardTheme
             || currentDpi != res.displayMetrics.densityDpi
             || currentOrientation != conf.orientation
+            || currentScreenWidthDp != conf.screenWidthDp
+            || currentScreenHeightDp != conf.screenHeightDp
+            || currentFoldedState != effectiveFolded
             || (currentUiMode and Configuration.UI_MODE_NIGHT_MASK) != (conf.uiMode and Configuration.UI_MODE_NIGHT_MASK)
             || inputView == null
             || (themeContext.resources != res)
@@ -203,6 +219,9 @@ class KeyboardSwitcher private constructor() {
             currentUiMode = conf.uiMode
             currentOrientation = conf.orientation
             currentDpi = res.displayMetrics.densityDpi
+            currentScreenWidthDp = conf.screenWidthDp
+            currentScreenHeightDp = conf.screenHeightDp
+            currentFoldedState = effectiveFolded
             KeyboardLayoutSet.onKeyboardThemeChanged()
             return true
         }
@@ -291,18 +310,59 @@ class KeyboardSwitcher private constructor() {
     }
 
     fun onHideWindow() {
+        // Cancel any in-flight spring/fade animations immediately and reset visual transforms cleanly
+        // without starting new hide-time animations or triggering DecorView relayouts.
+        inputView?.let { binding ->
+            IosGlassAnimations.cancelAll(binding.wrapperView)
+            binding.wrapperView.alpha = 1f
+            binding.wrapperView.translationY = 0f
+            IosGlassAnimations.cancelAll(binding.keyboardView)
+            binding.keyboardView.alpha = 1f
+            binding.keyboardView.scaleX = 1f
+            binding.keyboardView.scaleY = 1f
+            binding.keyboardView.translationY = 0f
+            IosGlassAnimations.cancelAll(binding.keyboardFrame)
+            binding.keyboardFrame.alpha = 1f
+            binding.keyboardFrame.translationY = 0f
+        }
+        dismissToolsPanel(restoreKeyboard = false)
+        // Ensure main keyboard view is ready (not left GONE) for the next window show
+        if (!isShowingEmojiPalettes && !isShowingClipboardHistory) {
+            inputView?.keyboardView?.isGone = false
+        }
         inputView?.keyboardView?.onHideWindow()
     }
 
     fun onWindowShown() {
-        if (Settings.getValues().mIsFloatingKeyboard)
-            inputView?.let { FloatingKeyboardUtils.setFloating(it.root) }
+        inputView?.let { binding ->
+            binding.root.alpha = 1f
+            binding.keyboardFrame.alpha = 1f
+            binding.keyboardFrame.translationY = 0f
+            binding.wrapperView.alpha = 1f
+            binding.wrapperView.translationY = 0f
+            if (!isShowingEmojiPalettes && !isShowingClipboardHistory && !isShowingToolsPanel) {
+                binding.keyboardView.isGone = false
+                binding.keyboardView.alpha = 1f
+                binding.keyboardView.scaleX = 1f
+                binding.keyboardView.scaleY = 1f
+                binding.keyboardView.translationY = 0f
+            }
+            if (Settings.getValues().mIsFloatingKeyboard) {
+                FloatingKeyboardUtils.setFloating(binding.root)
+            }
+            IosGlassAnimations.animateSheetEntrance(binding.wrapperView)
+        }
     }
 
     fun updateSoftInputWindowLayoutParameters() = latinIME.updateSoftInputWindowLayoutParameters(inputView?.root)
 
+    fun syncIosGlassWindowBlur() {
+        if (::latinIME.isInitialized) latinIME.updateIosGlassWindowBlur()
+    }
+
     private fun setMainKeyboardFrame(settingsValues: SettingsValues, toggleState: KeyboardSwitchState) {
         val inputView = inputView ?: return
+        dismissToolsPanel(restoreKeyboard = false)
         val isGone = isImeSuppressedByHardwareKeyboard(settingsValues, toggleState)
         inputView.stripContainer.isVisible = latinIME.hasSuggestionStripView()
         PointerTracker.switchTo(inputView.keyboardView)
@@ -364,12 +424,113 @@ class KeyboardSwitcher private constructor() {
         reloadKeyboard()
     }
 
+    fun showToolsPanel(panel: ToolPanelType) {
+        val inputView = inputView ?: return
+        val container = inputView.mainKeyboardFrame.toolsPanelContainer
+        if (isShowingToolsPanel && toolsOverlay?.currentPanel == panel) {
+            dismissToolsPanel()
+            return
+        }
+        val overlay = toolsOverlay ?: IosGlassToolsOverlay(
+            context = themeContext,
+            callbacks = object : ToolsOverlayCallbacks {
+                override fun getCurrentFieldText(): Pair<String, Boolean> = latinIME.getCurrentFieldTextForTools()
+                override fun replaceFieldText(newText: String, wasSelection: Boolean) =
+                    latinIME.replaceFieldTextForTools(newText, wasSelection)
+                override fun commitText(text: String) = latinIME.onTextInput(text)
+                override fun sendBackspace() = latinIME.sendToolBackspace()
+                override fun sendEnter() = latinIME.sendToolEnter()
+                override fun getCurrentLanguageTag(): String = latinIME.getCurrentLanguageTagForTools()
+                override fun toggleOneHandedMode() {
+                    val sv = Settings.getValues()
+                    if (sv.mIsFloatingKeyboard) setFloatingModeEnabled(false)
+                    setOneHandedModeEnabled(!sv.mOneHandedModeEnabled, false)
+                }
+                override fun setStandardMode() = applyKeyboardMode(floating = false, split = false)
+                override fun setFloatingMode() = applyKeyboardMode(floating = true, split = false)
+                override fun setSplitMode() = applyKeyboardMode(floating = false, split = true)
+                override fun showToast(message: String) = showToast(message, true)
+                override fun onCloseOverlay() = dismissToolsPanel()
+            }
+        ).also {
+            toolsOverlay = it
+            container.removeAllViews()
+            container.addView(it)
+        }
+
+        // Hide active sub-views cleanly while keeping top suggestion/toolbar strip visible
+        inputView.wrapperView.isGone = false
+        inputView.keyboardFrame.isGone = false
+        inputView.keyboardView.isGone = true
+        emojiPalettes?.stopEmojiPalettes()
+        emojiPalettes?.isGone = true
+        clipboardHistory?.stopClipboardHistory()
+        clipboardHistory?.isGone = true
+        inputView.emojiTabStrip.isGone = true
+        inputView.clipboardStripScrollView.isGone = true
+        inputView.suggestionStripView.isVisible = latinIME.hasSuggestionStripView()
+
+        val targetHeight = keyboard?.mOccupiedHeight?.takeIf { it > 0 }
+            ?: ResourceUtils.getKeyboardHeight(themeContext.resources, Settings.getValues())
+        container.isGone = false
+        overlay.showPanel(panel, targetHeight)
+        syncIosGlassWindowBlur()
+    }
+
+    @JvmOverloads
+    fun dismissToolsPanel(restoreKeyboard: Boolean = true) {
+        val inputView = inputView ?: return
+        val wasShowing = isShowingToolsPanel
+        toolsOverlay?.let { IosGlassAnimations.cancelAll(it) }
+        toolsOverlay?.dismiss()
+        inputView.mainKeyboardFrame.toolsPanelContainer.isGone = true
+        if (restoreKeyboard && wasShowing) {
+            inputView.keyboardView.isGone = false
+            IosGlassAnimations.animateLayoutTransition(inputView.keyboardView)
+            syncIosGlassWindowBlur()
+        }
+    }
+
+    private fun setFloatingModeEnabled(enabled: Boolean) {
+        val inputView = inputView ?: return
+        if (enabled != Settings.getValues().mIsFloatingKeyboard) {
+            setFloatingKeyboardEnabled(themeContext, enabled)
+        }
+        if (enabled) FloatingKeyboardUtils.setFloating(inputView.root)
+        else FloatingKeyboardUtils.disableFloating(inputView.root)
+        updateSoftInputWindowLayoutParameters()
+        latinIME.updateIosGlassWindowBlur()
+        setBackgroundGatheringIndicatorPosition()
+    }
+
+    private fun applyKeyboardMode(floating: Boolean, split: Boolean) {
+        val settings = Settings.getInstance()
+        val landscape = currentOrientation == Configuration.ORIENTATION_LANDSCAPE
+        val folded = FoldableUtils.isEffectivelyFolded(themeContext.resources)
+        if (!floating) {
+            if (settings.current.mIsFloatingKeyboard) setFloatingModeEnabled(false)
+            settings.writeSplitKeyboardEnabled(split, landscape, folded)
+            if (settings.current.mOneHandedModeEnabled) {
+                setOneHandedModeEnabled(false, false)
+            }
+            settings.loadSettings(themeContext, settings.current.mLocale, settings.current.mInputAttributes)
+            reloadKeyboard()
+        } else {
+            if (settings.current.mOneHandedModeEnabled) {
+                setOneHandedModeEnabled(false, false)
+            }
+            setFloatingModeEnabled(true)
+            settings.loadSettings(themeContext, settings.current.mLocale, settings.current.mInputAttributes)
+            reloadKeyboard()
+        }
+    }
+
     fun toggleSplitKeyboardMode() {
         val settings = Settings.getInstance()
         settings.writeSplitKeyboardEnabled(
             !settings.current.mIsSplitKeyboardEnabled,
             currentOrientation == Configuration.ORIENTATION_LANDSCAPE,
-            isFolded
+            FoldableUtils.isEffectivelyFolded(themeContext.resources)
         )
         setOneHandedModeEnabled(settings.current.mOneHandedModeEnabled, true)
         reloadKeyboard()
@@ -474,6 +635,7 @@ class KeyboardSwitcher private constructor() {
         inputView.keyboardView.deallocateMemory()
         emojiPalettes?.stopEmojiPalettes()
         clipboardHistory?.stopClipboardHistory()
+        dismissToolsPanel(restoreKeyboard = false)
     }
 
     fun trimMemory() {
@@ -557,6 +719,7 @@ class KeyboardSwitcher private constructor() {
 
         override fun setEmojiKeyboard() {
             val inputView = inputView ?: return
+            dismissToolsPanel(restoreKeyboard = false)
             if (KeyboardState.SwitchActions.DEBUG_ACTION) {
                 Log.d(TAG, "setEmojiKeyboard")
             }
@@ -573,10 +736,12 @@ class KeyboardSwitcher private constructor() {
                 latinIME.currentInputEditorInfo, latinIME.mKeyboardActionListener
             )
             inputView.emojiPalettesView.isGone = false
+            IosGlassAnimations.animateLayoutTransition(inputView.emojiPalettesView)
         }
 
         override fun setClipboardKeyboard() {
             val inputView = inputView ?: return
+            dismissToolsPanel(restoreKeyboard = false)
             if (KeyboardState.SwitchActions.DEBUG_ACTION) {
                 Log.d(TAG, "setClipboardKeyboard")
             }
@@ -594,6 +759,7 @@ class KeyboardSwitcher private constructor() {
                 latinIME.currentInputEditorInfo, latinIME.mKeyboardActionListener
             )
             inputView.clipboardHistoryView.isGone = false
+            IosGlassAnimations.animateLayoutTransition(inputView.clipboardHistoryView)
         }
 
         override fun setNumpadKeyboard() {
@@ -641,6 +807,8 @@ class KeyboardSwitcher private constructor() {
                 setFloatingKeyboardEnabled(themeContext, enabled)
             if (enabled) FloatingKeyboardUtils.setFloating(inputView.root)
             else FloatingKeyboardUtils.disableFloating(inputView.root)
+            updateSoftInputWindowLayoutParameters()
+            latinIME.updateIosGlassWindowBlur()
             setBackgroundGatheringIndicatorPosition()
         }
 
@@ -663,6 +831,15 @@ class KeyboardSwitcher private constructor() {
             val oldKeyboard = inputView.keyboardView.keyboard
             val newKeyboard = keyboardLayoutSet!!.getKeyboard(keyboardElement)
             inputView.keyboardView.setKeyboard(newKeyboard)
+            if (oldKeyboard != null) {
+                val modeChanged = oldKeyboard.mId.element.isAlphabet != newKeyboard.mId.element.isAlphabet
+                    || oldKeyboard.mId.element.isNumberLayout != newKeyboard.mId.element.isNumberLayout
+                    || oldKeyboard.mId.subtype != newKeyboard.mId.subtype
+                    || oldKeyboard.mId.isSplitLayout != newKeyboard.mId.isSplitLayout
+                if (modeChanged) {
+                    IosGlassAnimations.animateLayoutTransition(inputView.keyboardView)
+                }
+            }
             inputView.root.setKeyboardTopPadding(newKeyboard.mTopPadding)
             inputView.keyboardView.setKeyPreviewPopupEnabled(currentSettingsValues.mKeyPreviewPopupOn)
             inputView.keyboardView.updateShortcutKey(richImm.isShortcutImeReady)

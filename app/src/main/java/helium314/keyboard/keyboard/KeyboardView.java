@@ -6,6 +6,7 @@
 
 package helium314.keyboard.keyboard;
 
+import static helium314.keyboard.keyboard.KeyboardTheme.STYLE_IOS_GLASS;
 import static helium314.keyboard.keyboard.KeyboardTheme.STYLE_ROUNDED;
 
 import android.content.Context;
@@ -20,6 +21,7 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.NinePatchDrawable;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.View;
@@ -28,8 +30,11 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import helium314.keyboard.keyboard.emoji.EmojiPageKeyboardView;
+import helium314.keyboard.keyboard.internal.IosGlassAnimations;
+import helium314.keyboard.keyboard.internal.IosGlassKeyDrawable;
 import helium314.keyboard.keyboard.internal.KeyDrawParams;
 import helium314.keyboard.keyboard.internal.KeyVisualAttributes;
+import helium314.keyboard.keyboard.internal.KeyboardIconsSet;
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
 import helium314.keyboard.latin.R;
 import helium314.keyboard.latin.common.ColorType;
@@ -41,6 +46,7 @@ import helium314.keyboard.latin.suggestions.MoreSuggestions;
 import helium314.keyboard.latin.suggestions.MoreSuggestionsView;
 import helium314.keyboard.latin.utils.TypefaceUtils;
 
+import java.util.HashMap;
 import java.util.HashSet;
 
 /** A view that renders a virtual {@link Keyboard}. */
@@ -84,6 +90,15 @@ public class KeyboardView extends View {
     private boolean mInvalidateAllKeys;
     /** The keys that should be drawn */
     private final HashSet<Key> mInvalidatedKeys = new HashSet<>();
+    /** Fluid spring-bounce + liquid-glass shimmer tracking for iOS 27 Glass (0ms depress + 120Hz damped spring rebound) */
+    private static final long FLUID_KEY_SPRING_DURATION_MS = 215L;
+    private static final long FLUID_KEY_GLOW_DURATION_MS = 185L;
+    private static final float FLUID_KEY_PRESS_SCALE_DELTA = 0.045f;
+    private final HashSet<Key> mFluidPressedKeys = new HashSet<>();
+    private final HashMap<Key, Long> mFluidReleaseStartMs = new HashMap<>();
+    private long mFluidFrameTimeMs;
+    private boolean mFluidKeysEnabled;
+    private float mCurrentKeySpringScale = 1.0f;
     /** The working rectangle for clipping */
     private final Rect mClipRect = new Rect();
     /** The keyboard bitmap buffer for faster updates */
@@ -184,6 +199,8 @@ public class KeyboardView extends View {
         }
 
         mKeyboard = keyboard;
+        mFluidPressedKeys.clear();
+        mFluidReleaseStartMs.clear();
         mKeyScaleForText = (float) Math.sqrt(1 / Settings.getValues().mKeyboardHeightScale);
         int scale = Math.min(2 * keyboard.mMostCommonKeyWidth, keyboard.mMostCommonKeyHeight - keyboard.mVerticalGap);
         int scaledKeySize = (int) (scale * mKeyScaleForText);
@@ -285,6 +302,12 @@ public class KeyboardView extends View {
         }
 
         mShowsHints = Settings.getValues().mShowsHints;
+        mFluidKeysEnabled = IosGlassAnimations.isEnabled();
+        mFluidFrameTimeMs = mFluidKeysEnabled ? SystemClock.uptimeMillis() : 0L;
+        if (!mFluidKeysEnabled && (!mFluidPressedKeys.isEmpty() || !mFluidReleaseStartMs.isEmpty())) {
+            mFluidPressedKeys.clear();
+            mFluidReleaseStartMs.clear();
+        }
         final float scale = Settings.getValues().mKeyboardHeightScale;
         mIconScaleFactor = scale < 0.8f ? scale + 0.2f : 1f;
         final Paint paint = mPaint;
@@ -325,6 +348,50 @@ public class KeyboardView extends View {
 
         mInvalidatedKeys.clear();
         mInvalidateAllKeys = false;
+        if (mFluidKeysEnabled && !mFluidReleaseStartMs.isEmpty()) {
+            if (!isHardwareAccelerated) {
+                mInvalidatedKeys.addAll(mFluidReleaseStartMs.keySet());
+            }
+            postInvalidateOnAnimation();
+        }
+    }
+
+    private float computeFluidKeyState(@NonNull final Key key) {
+        mCurrentKeySpringScale = 1.0f;
+        if (!mFluidKeysEnabled || key.isSpacer()) {
+            return -1f;
+        }
+        if (key.isPressed()) {
+            mFluidPressedKeys.add(key);
+            mFluidReleaseStartMs.remove(key);
+            mCurrentKeySpringScale = 1.0f - FLUID_KEY_PRESS_SCALE_DELTA;
+            return 1.0f;
+        }
+        if (mFluidPressedKeys.remove(key)) {
+            mFluidReleaseStartMs.put(key, mFluidFrameTimeMs);
+            mCurrentKeySpringScale = 1.0f - FLUID_KEY_PRESS_SCALE_DELTA;
+            return 1.0f;
+        }
+        final Long releaseStart = mFluidReleaseStartMs.get(key);
+        if (releaseStart == null) {
+            return 0f;
+        }
+        final long elapsed = mFluidFrameTimeMs - releaseStart;
+        if (elapsed >= FLUID_KEY_SPRING_DURATION_MS) {
+            mFluidReleaseStartMs.remove(key);
+            return 0f;
+        }
+        // True analytically solved underdamped spring response:
+        // depresses to 0.955f -> smoothly rebounds past 1.0f to ~1.010f -> lands cleanly at 1.000f (cos(1.5*PI) == 0).
+        final double p = elapsed / (double) FLUID_KEY_SPRING_DURATION_MS;
+        final float dampedWave = (float) (Math.exp(-2.4 * p) * Math.cos(1.5 * Math.PI * p));
+        mCurrentKeySpringScale = 1.0f - FLUID_KEY_PRESS_SCALE_DELTA * dampedWave;
+
+        if (elapsed >= FLUID_KEY_GLOW_DURATION_MS) {
+            return 0f;
+        }
+        final float glowRemaining = 1.0f - (elapsed / (float) FLUID_KEY_GLOW_DURATION_MS);
+        return glowRemaining * glowRemaining;
     }
 
     private void onDrawKey(@NonNull final Key key, @NonNull final Canvas canvas,
@@ -333,17 +400,36 @@ public class KeyboardView extends View {
         final int keyDrawY = key.getY() + getPaddingTop();
         canvas.translate(keyDrawX, keyDrawY);
 
+        final float fluidGlow = computeFluidKeyState(key);
+        final float pressScale = mCurrentKeySpringScale;
+        final boolean applyScale = Math.abs(pressScale - 1.0f) > 0.0008f;
+        if (applyScale) {
+            canvas.save();
+            canvas.scale(pressScale, pressScale, key.getDrawWidth() * 0.5f, key.getHeight() * 0.5f);
+        }
+
         final KeyVisualAttributes attr = key.getVisualAttributes();
         // don't use the raw key height, linear font scaling with height is too extreme
         final KeyDrawParams params = mKeyDrawParams.mayCloneAndUpdateParams((int) (key.getHeight() * mKeyScaleForText), attr);
         params.mAnimAlpha = Constants.Color.ALPHA_OPAQUE;
 
         if (!key.isSpacer()) {
+            final Drawable actionBg = isPrimaryAccentActionKey(key) ? mActionKeyBackground : mFunctionalKeyBackground;
             final Drawable background = key.selectBackgroundDrawable(
-                    mKeyBackground, mFunctionalKeyBackground, mSpacebarBackground, mActionKeyBackground);
-            onDrawKeyBackground(key, canvas, background);
+                    mKeyBackground, mFunctionalKeyBackground, mSpacebarBackground, actionBg);
+            if (fluidGlow >= 0f && background instanceof IosGlassKeyDrawable glassBg) {
+                glassBg.setFluidPressFraction(fluidGlow);
+                onDrawKeyBackground(key, canvas, background);
+                glassBg.setFluidPressFraction(-1f);
+            } else {
+                onDrawKeyBackground(key, canvas, background);
+            }
         }
         onDrawKeyTopVisuals(key, canvas, paint, params);
+
+        if (applyScale) {
+            canvas.restore();
+        }
 
         canvas.translate(-keyDrawX, -keyDrawY);
     }
@@ -388,9 +474,17 @@ public class KeyboardView extends View {
                 : key.getIcon(keyboard.mIconsSet, params.mAnimAlpha);
         float labelX = centerX;
         float labelBaseline = centerY;
+        final boolean isIosGlass = STYLE_IOS_GLASS.equals(mColors.getThemeStyle());
         final String label = key.getLabel();
         if (label != null) {
-            paint.setTypeface(KeyboardTypeface.resolve(label, key.selectTypeface(params)));
+            if (isIosGlass) {
+                final boolean useMedium = key.hasFunctionalBackground()
+                        || key.hasActionKeyBackground()
+                        || KeyboardTypeface.isUppercaseLabel(label);
+                paint.setTypeface(KeyboardTypeface.resolveForIosGlass(label, useMedium));
+            } else {
+                paint.setTypeface(KeyboardTypeface.resolve(label, key.selectTypeface(params)));
+            }
             paint.setTextSize(key.selectTextSize(params) * mFontSizeMultiplier);
             final float labelCharHeight = TypefaceUtils.getReferenceCharHeight(paint);
             final float labelCharWidth = TypefaceUtils.getReferenceCharWidth(paint);
@@ -428,7 +522,7 @@ public class KeyboardView extends View {
             if (key.isEnabled()) {
                 if (StringUtilsKt.isEmoji(label))
                     paint.setColor(key.selectTextColor(params) | 0xFF000000); // ignore alpha for emojis (though actually color isn't applied anyway and we could just set white)
-                else if (key.hasActionKeyBackground())
+                else if (isPrimaryAccentActionKey(key))
                     paint.setColor(mColors.get(ColorType.ACTION_KEY_ICON));
                 else if (this instanceof EmojiPageKeyboardView)
                     paint.setColor(mColors.get(ColorType.EMOJI_KEY_TEXT));
@@ -461,7 +555,9 @@ public class KeyboardView extends View {
         if (hintLabel != null && mShowsHints) {
             paint.setTextSize(key.selectHintTextSize(params) * mHintFontSizeMultiplier);
             paint.setColor(key.selectHintTextColor(params));
-            paint.setTypeface(KeyboardTypeface.resolve(hintLabel, Typeface.DEFAULT_BOLD));
+            paint.setTypeface(isIosGlass
+                    ? KeyboardTypeface.resolveForIosGlass(hintLabel, true)
+                    : KeyboardTypeface.resolve(hintLabel, Typeface.DEFAULT_BOLD));
             blendAlpha(paint, params.mAnimAlpha);
             final float labelCharHeight = TypefaceUtils.getReferenceCharHeight(paint);
             final float labelCharWidth = TypefaceUtils.getReferenceCharWidth(paint);
@@ -562,7 +658,7 @@ public class KeyboardView extends View {
         paint.setTextSize(params.mHintLetterSize);
         paint.setColor(params.mHintLabelColor);
         paint.setTextAlign(Align.CENTER);
-        if (mColors.getThemeStyle().equals(STYLE_ROUNDED)) {
+        if (mColors.getThemeStyle().equals(STYLE_ROUNDED) || mColors.getThemeStyle().equals(STYLE_IOS_GLASS)) {
             if (key.getBackgroundType() == Key.BACKGROUND_TYPE_SPACEBAR)
                 hintX = keyWidth + hintBaseline + labelCharWidth * 0.1f;
             else
@@ -628,6 +724,8 @@ public class KeyboardView extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        mFluidPressedKeys.clear();
+        mFluidReleaseStartMs.clear();
         freeOffscreenBuffer();
     }
 
@@ -635,8 +733,16 @@ public class KeyboardView extends View {
         freeOffscreenBuffer();
     }
 
+    private boolean isPrimaryAccentActionKey(@NonNull final Key key) {
+        if (!key.hasActionKeyBackground()) return false;
+        if (!STYLE_IOS_GLASS.equals(mColors.getThemeStyle())) return true;
+        // On iOS, plain Return uses the calm functional smoked-glass keycap (symmetric with 123),
+        // while explicit actions (Search, Go, Send, Done, Next, custom labels) use the iOS blue glass accent.
+        return !KeyboardIconsSet.NAME_ENTER_KEY.equals(key.getIconName());
+    }
+
     private void setKeyIconColor(Key key, Drawable icon, Keyboard keyboard) {
-        if (key.hasActionKeyBackground()) {
+        if (isPrimaryAccentActionKey(key)) {
             mColors.setColor(icon, ColorType.ACTION_KEY_ICON);
         } else if (key.isShift() && keyboard != null) {
             if (keyboard.mId.getElement().isAlphabetShifted())

@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-License-Identifier: GPL-3.0-only
+-->
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+    <item name="ios_glass_springs_tag" type="id" />
+    <!-- Translucent InputMethodService window theme required by Android 12+ (API 31+)
+         for real hardware-accelerated cross-window background blur (setBackgroundBlurRadius). -->
+    <style name="Theme.HeliBoard.InputMethod" parent="android:Theme.DeviceDefault.InputMethod">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
+    <style name="KeyboardTheme.IosGlass" parent="Keyboard">
+        <item name="keyboardStyle">@style/Keyboard.IosGlass</item>
+        <item name="keyboardViewStyle">@style/KeyboardView.IosGlass</item>
+        <item name="mainKeyboardViewStyle">@style/MainKeyboardView.IosGlass</item>
+        <item name="emojiPalettesViewStyle">@style/EmojiPalettesView.IosGlass</item>
+        <item name="clipboardHistoryViewStyle">@style/ClipboardHistoryView.IosGlass</item>
+        <item name="popupKeysKeyboardStyle">@style/PopupKeysKeyboard.IosGlass</item>
+        <item name="popupKeysKeyboardViewStyle">@style/PopupKeysKeyboardView.IosGlass</item>
+        <item name="popupKeysKeyboardViewForActionStyle">@style/PopupKeysKeyboardView.IosGlass.Action</item>
+        <item name="suggestionStripViewStyle">@style/SuggestionStripView.IosGlass</item>
+        <item name="suggestionWordStyle">@style/SuggestionWord.IosGlass</item>
+    </style>
+
+    <style
+        name="Keyboard.IosGlass"
+        parent="Keyboard"
+    >
+        <!-- This should be aligned with KeyboardTheme.THEME_ID_IOS_GLASS -->
+        <item name="themeId">IosGlass</item>
+        <item name="keyboardTopPadding">@fraction/config_keyboard_top_padding_ios_glass</item>
+        <item name="keyboardBottomPadding">@fraction/config_keyboard_bottom_padding_ios_glass</item>
+        <item name="verticalGap">@fraction/config_key_vertical_gap_ios_glass</item>
+        <item name="horizontalGap">@fraction/config_key_horizontal_gap_ios_glass</item>
+    </style>
+
+    <style
+        name="KeyboardView.IosGlass"
+        parent="KeyboardView.LXX"
+    >
+        <item name="android:background">@android:color/transparent</item>
+        <item name="keyBackground">@drawable/btn_keyboard_key_rounded_base_border</item>
+        <item name="functionalKeyBackground">@drawable/btn_keyboard_key_rounded_base_border</item>
+        <item name="spacebarBackground">@drawable/btn_keyboard_key_rounded_base_border</item>
+        <item name="keyTypeface">normal</item>
+        <item name="keyTextShadowRadius">-1.0</item>
+        <item name="keyLetterSize">@fraction/config_key_letter_ratio_ios_glass</item>
+        <item name="keyLabelSize">@fraction/config_key_label_ratio_ios_glass</item>
+        <item name="keyLargeLetterRatio">@fraction/config_key_large_letter_ratio_ios_glass</item>
+        <item name="keyHintLetterRatio">@fraction/config_key_hint_letter_ratio_ios_glass</item>
+        <item name="keyPreviewTextRatio">@fraction/config_key_preview_text_ratio_ios_glass</item>
+        <item name="keyTextInactivatedColor">@color/key_text_inactive_color_lxx_light</item>
+        <item name="keyShiftedLetterHintInactivatedColor">@color/key_text_inactive_color_lxx_light</item>
+        <item name="keyShiftedLetterHintActivatedColor">@color/key_text_color_lxx_light</item>
+        <item name="keyHintLetterPadding">4dp</item>
+        <item name="keyHintLabelVerticalAdjustment">18%p</item>
+    </style>
+
+    <style
+        name="MainKeyboardView.IosGlass"
+        parent="KeyboardView.IosGlass"
+    >
+        <item name="popupKeysKeyboardForActionLayout">@layout/popup_keys_keyboard_for_action_lxx</item>
+        <item name="keyPreviewBackground">@drawable/keyboard_key_feedback_lxx_light</item>
+        <item name="keyPreviewOffset">@dimen/config_key_preview_offset_ios_glass</item>
+        <item name="languageOnSpacebarTextRatio">@fraction/config_language_on_spacebar_text_ratio_ios_glass</item>
+        <item name="languageOnSpacebarTextShadowRadius">-1.0</item>
+        <item name="gestureFloatingPreviewRoundRadius">14dp</item>
+    </style>
+
+    <style
+        name="EmojiPalettesView.IosGlass"
+        parent="MainKeyboardView.IosGlass"
+    >
+        <item name="categoryPageIndicatorBackground">@android:color/transparent</item>
+        <item name="iconEmojiRecentsTab">@drawable/ic_emoji_recents_rounded</item>
+        <item name="iconEmojiSmileysTab">@drawable/ic_emoji_smileys_emotion_rounded</item>
+        <item name="iconEmojiPeopleTab">@drawable/ic_emoji_people_body_rounded</item>
+        <item name="iconEmojiNatureTab">@drawable/ic_emoji_animals_nature_lxx</item>
+        <item name="iconEmojiFoodTab">@drawable/ic_emoji_food_drink_rounded</item>
+        <item name="iconEmojiTravelPlacesTab">@drawable/ic_emoji_travel_places_rounded</item>
+        <item name="iconEmojiActivitiesTab">@drawable/ic_emoji_activities_rounded</item>
+        <item name="iconEmojiObjectsTab">@drawable/ic_emoji_objects_rounded</item>
+        <item name="iconEmojiSymbolsTab">@drawable/ic_emoji_symbols_rounded</item>
+        <item name="iconEmojiFlagsTab">@drawable/ic_emoji_flags_rounded</item>
+        <item name="iconEmojiEmoticonsTab">@drawable/ic_emoji_emoticons_rounded</item>
+    </style>
+
+    <style
+        name="ClipboardHistoryView.IosGlass"
+        parent="MainKeyboardView.IosGlass"
+    >
+        <item name="iconPinnedClip">@drawable/ic_clipboard_pin_rounded</item>
+    </style>
+
+    <style
+        name="PopupKeysKeyboard.IosGlass"
+        parent="Keyboard.IosGlass"
+    >
+        <item name="keyboardTopPadding">0%p</item>
+        <item name="keyboardBottomPadding">0%p</item>
+        <item name="keyboardLeftPadding">0%p</item>
+        <item name="keyboardRightPadding">0%p</item>
+        <item name="horizontalGap">0%p</item>
+        <item name="verticalGap">0%p</item>
+        <item name="touchPositionCorrectionData">@null</item>
+    </style>
+
+    <style
+        name="PopupKeysKeyboardView.IosGlass"
+        parent="KeyboardView.IosGlass"
+    >
+        <item name="android:background">@drawable/keyboard_popup_panel_background_rounded_base</item>
+        <item name="keyBackground">@drawable/btn_keyboard_key_popup_rounded_base</item>
+        <item name="divider">@drawable/popup_keys_divider</item>
+        <item name="keyTypeface">normal</item>
+        <item name="verticalCorrection">@dimen/config_popup_keys_keyboard_vertical_correction_holo</item>
+    </style>
+
+    <style
+        name="PopupKeysKeyboardView.IosGlass.Action"
+        parent="PopupKeysKeyboardView.IosGlass"
+    >
+        <item name="android:background">@android:color/transparent</item>
+        <item name="keyBackground">@drawable/btn_keyboard_key_popup_action_lxx_base</item>
+        <item name="divider">@null</item>
+        <item name="keyLabelFlags">keepBackgroundAspectRatio</item>
+    </style>
+
+    <style
+        name="SuggestionStripView.IosGlass"
+        parent="KeyboardView.IosGlass"
+    >
+        <item name="suggestionsCountInStrip">@integer/config_suggestions_count_in_strip</item>
+        <item name="centerSuggestionPercentile">@fraction/config_center_suggestion_percentile</item>
+        <item name="maxMoreSuggestionsRow">@integer/config_max_more_suggestions_row</item>
+        <item name="minMoreSuggestionsWidth">@fraction/config_min_more_suggestions_width</item>
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:src">@drawable/suggestions_strip_divider_ios_glass</item>
+        <item name="suggestionStripOptions">autoCorrectBold|validTypedWordBold</item>
+        <item name="alphaObsoleted">65%</item>
+    </style>
+
+    <style
+        name="SuggestionWord.IosGlass"
+        parent="SuggestionWord"
+    >
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:textSize">16dp</item>
+        <item name="android:paddingLeft">10dp</item>
+        <item name="android:paddingRight">10dp</item>
+        <item name="android:textColor">@color/highlight_color_lxx_light</item>
+    </style>
+</resources>

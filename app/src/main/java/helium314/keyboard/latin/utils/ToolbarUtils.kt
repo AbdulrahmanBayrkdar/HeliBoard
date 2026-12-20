@@ -18,6 +18,7 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.Constants.Separators
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.tools.AiSettings
 import helium314.keyboard.latin.utils.ToolbarKey.*
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.delay
@@ -95,10 +96,17 @@ fun getCodeForToolbarKey(key: ToolbarKey) = Settings.getInstance().getCustomTool
     SPLIT -> KeyCode.SPLIT_LAYOUT
     FLOATING -> KeyCode.TOGGLE_FLOATING_WINDOW
     BACKGROUND_GATHERING -> KeyCode.BACKGROUND_GATHERING
+    AI_ASSISTANT -> KeyCode.AI_ASSISTANT
+    PASSWORD_MANAGER -> KeyCode.PASSWORD_MANAGER
+    TRANSLATE -> KeyCode.TRANSLATE
+    MORE_TOOLS -> KeyCode.MORE_TOOLS
+    HANDWRITING -> KeyCode.HANDWRITING
+    KEYBOARD_MODE -> KeyCode.KEYBOARD_MODE
 }
 
 fun getCodeForToolbarKeyLongClick(key: ToolbarKey) = Settings.getInstance().getCustomToolbarLongpressCode(key) ?: when (key) {
     CLIPBOARD -> KeyCode.CLIPBOARD_PASTE
+    PASSWORD_MANAGER -> KeyCode.PASSWORD_MANAGER_DIRECT
     UNDO -> KeyCode.REDO
     REDO -> KeyCode.UNDO
     SELECT_ALL -> KeyCode.CLIPBOARD_SELECT_WORD
@@ -121,7 +129,8 @@ fun getCodeForToolbarKeyLongClick(key: ToolbarKey) = Settings.getInstance().getC
 enum class ToolbarKey {
     VOICE, CLIPBOARD, NUMPAD, DPAD, UNDO, REDO, SETTINGS, SELECT_ALL, SELECT_WORD, COPY, CUT, PASTE, ONE_HANDED, FLOATING, SPLIT,
     INCOGNITO, AUTOCORRECT, CLEAR_CLIPBOARD, CLOSE_HISTORY, EMOJI, LEFT, RIGHT, UP, DOWN, WORD_LEFT, WORD_RIGHT,
-    PAGE_UP, PAGE_DOWN, FULL_LEFT, FULL_RIGHT, PAGE_START, PAGE_END, BACKGROUND_GATHERING
+    PAGE_UP, PAGE_DOWN, FULL_LEFT, FULL_RIGHT, PAGE_START, PAGE_END, BACKGROUND_GATHERING,
+    AI_ASSISTANT, PASSWORD_MANAGER, TRANSLATE, MORE_TOOLS, HANDWRITING, KEYBOARD_MODE
 }
 
 enum class ToolbarMode {
@@ -131,7 +140,7 @@ enum class ToolbarMode {
 val toolbarKeyStrings = entries.associateWithTo(EnumMap(ToolbarKey::class.java)) { it.toString().lowercase(Locale.US) }
 
 val defaultToolbarPref by lazy {
-    val default = listOf(SETTINGS, VOICE, CLIPBOARD, UNDO, REDO, SELECT_WORD, COPY, PASTE, LEFT, RIGHT)
+    val default = listOf(EMOJI, AI_ASSISTANT, PASSWORD_MANAGER, TRANSLATE, CLIPBOARD, SETTINGS, MORE_TOOLS)
     val others = entries.filterNot { it in default || it == CLOSE_HISTORY }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
             others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
@@ -176,7 +185,15 @@ private fun upgradeToolbarPref(prefs: SharedPreferences, pref: String, default: 
     prefs.edit { putString(pref, list.joinToString(Separators.ENTRY)) }
 }
 
-fun getEnabledToolbarKeys(prefs: SharedPreferences) = getEnabledToolbarKeys(prefs, Settings.PREF_TOOLBAR_KEYS, defaultToolbarPref)
+fun getEnabledToolbarKeys(prefs: SharedPreferences): List<ToolbarKey> {
+    if (!prefs.getBoolean(AiSettings.PREF_IOS_GLASS_TOOLBAR_V1_MIGRATED, false)) {
+        prefs.edit {
+            putString(Settings.PREF_TOOLBAR_KEYS, defaultToolbarPref)
+            putBoolean(AiSettings.PREF_IOS_GLASS_TOOLBAR_V1_MIGRATED, true)
+        }
+    }
+    return getEnabledToolbarKeys(prefs, Settings.PREF_TOOLBAR_KEYS, defaultToolbarPref)
+}
 
 fun getPinnedToolbarKeys(prefs: SharedPreferences) = getEnabledToolbarKeys(prefs, Settings.PREF_PINNED_TOOLBAR_KEYS, defaultPinnedToolbarPref)
 

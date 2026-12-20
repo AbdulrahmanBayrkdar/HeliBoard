@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import helium314.keyboard.keyboard.Key;
+import helium314.keyboard.keyboard.KeyboardTheme;
 import helium314.keyboard.latin.common.ColorType;
 import helium314.keyboard.latin.common.Colors;
 import helium314.keyboard.latin.common.CoordinateUtils;
@@ -42,10 +43,12 @@ public final class KeyPreviewChoreographer {
     public KeyPreviewView getKeyPreviewView(final Key key, final ViewGroup placerView) {
         KeyPreviewView keyPreviewView = mShowingKeyPreviewViews.remove(key);
         if (keyPreviewView != null) {
+            IosGlassAnimations.cancelAll(keyPreviewView);
             return keyPreviewView;
         }
         keyPreviewView = mFreeKeyPreviewViews.poll();
         if (keyPreviewView != null) {
+            IosGlassAnimations.cancelAll(keyPreviewView);
             return keyPreviewView;
         }
         final Context context = placerView.getContext();
@@ -70,8 +73,13 @@ public final class KeyPreviewChoreographer {
         // Dismiss preview
         mShowingKeyPreviewViews.remove(key);
         keyPreviewView.setTag(null);
-        keyPreviewView.setVisibility(View.INVISIBLE);
-        mFreeKeyPreviewViews.add(keyPreviewView);
+        IosGlassAnimations.animatePreviewDismiss(keyPreviewView, () -> {
+            if (keyPreviewView.getTag() != null) return;
+            keyPreviewView.setVisibility(View.INVISIBLE);
+            if (!mFreeKeyPreviewViews.contains(keyPreviewView)) {
+                mFreeKeyPreviewViews.add(keyPreviewView);
+            }
+        });
     }
 
     public void placeAndShowKeyPreview(final Key key, final KeyboardIconsSet iconsSet,
@@ -84,12 +92,24 @@ public final class KeyPreviewChoreographer {
 
     private void placeKeyPreview(Key key, KeyPreviewView keyPreviewView, KeyboardIconsSet iconsSet,
             KeyDrawParams drawParams, int fullKeyboardViewWidth, int[] originCoords) {
+        final Colors colors = Settings.getValues().mColors;
+        final boolean isIosGlass = KeyboardTheme.STYLE_IOS_GLASS.equals(colors.getThemeStyle());
+        if (isIosGlass) {
+            colors.setBackground(keyPreviewView, ColorType.KEY_PREVIEW_BACKGROUND);
+        }
         keyPreviewView.setPreviewVisual(key, iconsSet, drawParams);
         keyPreviewView.measure(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mParams.setGeometry(keyPreviewView);
         int previewWidth = keyPreviewView.getMeasuredWidth();
         int previewHeight = keyPreviewView.getMeasuredHeight();
         int keyDrawWidth = key.getDrawWidth();
+        if (isIosGlass) {
+            final float density = keyPreviewView.getResources().getDisplayMetrics().density;
+            final int minWidth = Math.max(keyDrawWidth + Math.round(10f * density), Math.round(44f * density));
+            final int minHeight = Math.round(44f * density);
+            if (previewWidth < minWidth) previewWidth = minWidth;
+            if (previewHeight < minHeight) previewHeight = minHeight;
+        }
         int originX = CoordinateUtils.x(originCoords);
         // The key preview is horizontally aligned with the center of the visible part of the
         // parent key. If it doesn't fit in this {@link KeyboardView}, it is moved inward to fit and
@@ -106,14 +126,22 @@ public final class KeyPreviewChoreographer {
             keyPreviewPosition = KeyPreviewView.POSITION_MIDDLE;
         }
         boolean hasPopupKeys = (key.getPopupKeys() != null);
-        keyPreviewView.setPreviewBackground(hasPopupKeys, keyPreviewPosition);
-        Colors colors = Settings.getValues().mColors;
-        colors.setBackground(keyPreviewView, ColorType.KEY_PREVIEW_BACKGROUND);
+        if (!isIosGlass) {
+            keyPreviewView.setPreviewBackground(hasPopupKeys, keyPreviewPosition);
+            colors.setBackground(keyPreviewView, ColorType.KEY_PREVIEW_BACKGROUND);
+        }
 
         // The key preview is placed vertically above the top edge of the parent key with an
         // arbitrary offset.
-        int previewY = key.getY() - previewHeight + key.getHeight() - mParams.mPreviewOffset
-                + CoordinateUtils.y(originCoords);
+        final int previewY;
+        if (isIosGlass) {
+            final float density = keyPreviewView.getResources().getDisplayMetrics().density;
+            previewY = Math.max(Math.round(2f * density), key.getY() - previewHeight - Math.round(3f * density)
+                    + CoordinateUtils.y(originCoords));
+        } else {
+            previewY = key.getY() - previewHeight + key.getHeight() - mParams.mPreviewOffset
+                    + CoordinateUtils.y(originCoords);
+        }
 
         ViewLayoutUtils.placeViewAt(keyPreviewView, previewX, previewY, previewWidth, previewHeight);
         keyPreviewView.setPivotX(previewWidth / 2.0f);
@@ -121,7 +149,9 @@ public final class KeyPreviewChoreographer {
     }
 
     void showKeyPreview(final Key key, final KeyPreviewView keyPreviewView) {
+        keyPreviewView.setTag(key);
         keyPreviewView.setVisibility(View.VISIBLE);
+        IosGlassAnimations.animatePreviewShow(keyPreviewView);
         mShowingKeyPreviewViews.put(key, keyPreviewView);
     }
 

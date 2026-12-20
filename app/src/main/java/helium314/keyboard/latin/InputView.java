@@ -17,6 +17,7 @@ import android.widget.FrameLayout;
 import androidx.core.view.ViewKt;
 
 import helium314.keyboard.accessibility.AccessibilityUtils;
+import helium314.keyboard.keyboard.KeyboardSwitcher;
 import helium314.keyboard.keyboard.MainKeyboardView;
 import helium314.keyboard.latin.common.ColorType;
 import helium314.keyboard.latin.settings.Settings;
@@ -115,6 +116,7 @@ public final class InputView extends FrameLayout {
         // need to update the floating keyboard position after applying insets
         if (Settings.getValues().mIsFloatingKeyboard)
             FloatingKeyboardUtils.setFloating(this);
+        KeyboardSwitcher.getInstance().syncIosGlassWindowBlur();
         return null;
     }
 

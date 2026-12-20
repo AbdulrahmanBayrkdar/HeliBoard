@@ -21,6 +21,7 @@ import androidx.annotation.NonNull;
 
 import helium314.keyboard.accessibility.AccessibilityUtils;
 import helium314.keyboard.accessibility.PopupKeysKeyboardAccessibilityDelegate;
+import helium314.keyboard.keyboard.internal.IosGlassAnimations;
 import helium314.keyboard.keyboard.internal.KeyDrawParams;
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
 import helium314.keyboard.latin.R;
@@ -151,7 +152,7 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
                 + getPaddingBottom();
 
         parentView.getLocationInWindow(mCoordinates);
-        final int containerY = y + CoordinateUtils.y(mCoordinates);
+        final int containerY = Math.max(0, y + CoordinateUtils.y(mCoordinates));
         container.setY(containerY);
 
         // This is needed for cases where there's also a text popup above this keyboard
@@ -177,8 +178,9 @@ public class PopupKeysKeyboardView extends KeyboardView implements PopupKeysPane
         controller.setLayoutGravity(layoutGravity);
 
         mOriginX = panelFinalX;
-        mOriginY = y + container.getPaddingTop() + (int) getY();
+        mOriginY = (containerY - CoordinateUtils.y(mCoordinates)) + container.getPaddingTop() + (int) getY();
         controller.onShowPopupKeysPanel(this);
+        IosGlassAnimations.animatePopupPanelShow(container);
         final PopupKeysKeyboardAccessibilityDelegate accessibilityDelegate = mAccessibilityDelegate;
         if (accessibilityDelegate != null
                 && AccessibilityUtils.Companion.getInstance().isAccessibilityEnabled()) {

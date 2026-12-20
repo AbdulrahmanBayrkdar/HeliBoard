@@ -13,6 +13,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.ImageView
 import androidx.annotation.ColorInt
 import androidx.annotation.RequiresApi
@@ -23,9 +24,14 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.graphics.drawable.toBitmap
 import helium314.keyboard.keyboard.KeyboardTheme.Companion.STYLE_HOLO
+import helium314.keyboard.keyboard.KeyboardTheme.Companion.STYLE_IOS_GLASS
 import helium314.keyboard.keyboard.KeyboardTheme.Companion.STYLE_MATERIAL
+import helium314.keyboard.keyboard.internal.IosGlassChipDrawable
+import helium314.keyboard.keyboard.internal.IosGlassFactory
+import helium314.keyboard.keyboard.internal.IosGlassSurfaceDrawable
 import helium314.keyboard.latin.common.ColorType.*
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.suggestions.SuggestionStripView
 import helium314.keyboard.latin.utils.adjustLuminosityAndKeepAlpha
 import helium314.keyboard.latin.utils.brighten
 import helium314.keyboard.latin.utils.brightenOrDarken
@@ -44,6 +50,8 @@ interface Colors {
     val themeStyle: String
     /** used in parser to decide background of ZWNJ key */
     val hasKeyBorders: Boolean
+    /** true when the user configured a custom background image */
+    val hasBackgroundImage: Boolean get() = false
     val accentShiftedIcon: Boolean get() =
         Settings.getCurrentContext().prefs().getBoolean(Settings.PREF_ACCENT_SHIFTED_ICON, Defaults.PREF_ACCENT_SHIFTED_ICON)
 
@@ -65,6 +73,9 @@ interface Colors {
 
     /** returns a colored drawable selected from [attr], which must contain using R.styleable.KeyboardView_* */
     fun selectAndColorDrawable(attr: TypedArray, color: ColorType): Drawable {
+        if (themeStyle == STYLE_IOS_GLASS) {
+            return IosGlassFactory.createKeyDrawable(this, color, attr.resources.displayMetrics.density)
+        }
         val drawable = when (color) {
             KEY_BACKGROUND, MORE_SUGGESTIONS_WORD_BACKGROUND, ACTION_KEY_POPUP_KEYS_BACKGROUND, POPUP_KEYS_BACKGROUND ->
                 attr.getDrawable(R.styleable.KeyboardView_keyBackground)
@@ -89,6 +100,7 @@ interface Colors {
 
 @RequiresApi(Build.VERSION_CODES.S)
 class DynamicColors(context: Context, override val themeStyle: String, override val hasKeyBorders: Boolean, private var keyboardBackground: Drawable? = null) : Colors {
+    override val hasBackgroundImage: Boolean get() = keyboardBackground != null
 
     private val isNight = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
@@ -279,7 +291,10 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
     override fun get(color: ColorType): Int = when (color) {
         TOOL_BAR_KEY_ENABLED_BACKGROUND, EMOJI_CATEGORY_SELECTED, ACTION_KEY_BACKGROUND, CLIPBOARD_PIN -> accent
         SHIFT_KEY_ICON -> if (accentShiftedIcon) accent else keyText
-        AUTOFILL_BACKGROUND_CHIP, GESTURE_PREVIEW, POPUP_KEYS_BACKGROUND, MORE_SUGGESTIONS_BACKGROUND, KEY_PREVIEW_BACKGROUND -> adjustedBackground
+        AUTOFILL_BACKGROUND_CHIP, POPUP_KEYS_BACKGROUND, MORE_SUGGESTIONS_BACKGROUND, KEY_PREVIEW_BACKGROUND -> adjustedBackground
+        GESTURE_PREVIEW -> if (themeStyle == STYLE_IOS_GLASS) {
+            if (isNight) 0xEE2B2E36.toInt() else 0xF2FFFFFF.toInt()
+        } else adjustedBackground
         TOOL_BAR_EXPAND_KEY_BACKGROUND -> if (!isNight) accent else doubleAdjustedBackground
         GESTURE_TRAIL -> gesture
         KEY_TEXT, SUGGESTION_AUTO_CORRECT, REMOVE_SUGGESTION_ICON, EMOJI_KEY_TEXT, KEY_PREVIEW_TEXT, POPUP_KEY_TEXT,
@@ -292,11 +307,15 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
         MORE_SUGGESTIONS_WORD_BACKGROUND, MAIN_BACKGROUND -> background
         KEY_BACKGROUND -> keyBackground
         ACTION_KEY_POPUP_KEYS_BACKGROUND -> if (themeStyle == STYLE_HOLO) adjustedBackground else accent
-        STRIP_BACKGROUND -> if (!hasKeyBorders && themeStyle == STYLE_MATERIAL) adjustedBackground else background
+        STRIP_BACKGROUND -> if (themeStyle == STYLE_IOS_GLASS) Color.TRANSPARENT
+            else if (!hasKeyBorders && themeStyle == STYLE_MATERIAL) adjustedBackground else background
         CLIPBOARD_SUGGESTION_BACKGROUND -> keyBackground
-        NAVIGATION_BAR -> navBar
+        NAVIGATION_BAR -> if (themeStyle == STYLE_IOS_GLASS && keyboardBackground == null)
+            IosGlassFactory.computeSurfaceColor(background, IosGlassFactory.isWindowBlurActive)
+            else navBar
         MORE_SUGGESTIONS_HINT, SUGGESTED_WORD, SUGGESTION_TYPED_WORD, SUGGESTION_VALID_WORD -> adjustedKeyText
-        ACTION_KEY_ICON, TOOL_BAR_EXPAND_KEY -> Color.WHITE
+        ACTION_KEY_ICON -> Color.WHITE
+        TOOL_BAR_EXPAND_KEY -> if (themeStyle == STYLE_IOS_GLASS) keyText else Color.WHITE
     }
 
     override fun setColor(drawable: Drawable, color: ColorType) {
@@ -340,6 +359,7 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
     }
 
     override fun setBackground(view: View, color: ColorType) {
+        if (applyIosGlassBackground(view, color, keyboardBackground != null)) return
         if (view.background == null)
             view.setBackgroundColor(Color.WHITE) // set white to make the color filters work
         when (color) {
@@ -382,6 +402,7 @@ class DefaultColors (
     private val gesture: Int = accent,
     private var keyboardBackground: Drawable? = null,
 ) : Colors {
+    override val hasBackgroundImage: Boolean get() = keyboardBackground != null && themeStyle != STYLE_HOLO
     private val navBar: Int
     /** brightened or darkened variant of [background], to be used if exact background color would be
      *  bad contrast, e.g. popup keys popup or no border space bar */
@@ -448,15 +469,25 @@ class DefaultColors (
         }
 
         adjustedBackgroundFilter = colorFilter(adjustedBackground)
+        val isDarkBg = isDarkColor(background)
+        val pressedKeyColor = if (isDarkBg && Color.alpha(keyBackground) < 0xC0)
+            IosGlassFactory.computePressedGlassFill(keyBackground, isDark = true, isAccent = false, isFunctional = false)
+        else brightenOrDarken(keyBackground, true)
+        val pressedFunctionalColor = if (isDarkBg && Color.alpha(functionalKey) < 0xC0)
+            IosGlassFactory.computePressedGlassFill(functionalKey, isDark = true, isAccent = false, isFunctional = true)
+        else brightenOrDarken(functionalKey, true)
+        val pressedSpaceColor = if (isDarkBg && Color.alpha(spaceBar) < 0xC0)
+            IosGlassFactory.computePressedGlassFill(spaceBar, isDark = true, isAccent = false, isFunctional = false)
+        else brightenOrDarken(spaceBar, true)
         if (hasKeyBorders) {
             backgroundStateList = pressedStateList(brightenOrDarken(background, true), background)
             keyStateList = if (themeStyle == STYLE_HOLO) pressedStateList(keyBackground, keyBackground)
-                else pressedStateList(brightenOrDarken(keyBackground, true), keyBackground)
-            functionalKeyStateList = pressedStateList(brightenOrDarken(functionalKey, true), functionalKey)
+                else pressedStateList(pressedKeyColor, keyBackground)
+            functionalKeyStateList = pressedStateList(pressedFunctionalColor, functionalKey)
             actionKeyStateList = if (themeStyle == STYLE_HOLO) functionalKeyStateList
                 else pressedStateList(brightenOrDarken(accent, true), accent)
             spaceBarStateList = if (themeStyle == STYLE_HOLO) pressedStateList(spaceBar, spaceBar)
-                else pressedStateList(brightenOrDarken(spaceBar, true), spaceBar)
+                else pressedStateList(pressedSpaceColor, spaceBar)
         } else {
             // need to set color to background if key borders are disabled, or there will be ugly keys
             backgroundStateList = pressedStateList(brightenOrDarken(background, true), background)
@@ -464,7 +495,7 @@ class DefaultColors (
             functionalKeyStateList = keyStateList
             actionKeyStateList = if (themeStyle == STYLE_HOLO) functionalKeyStateList
                 else pressedStateList(brightenOrDarken(accent, true), accent)
-            spaceBarStateList = pressedStateList(brightenOrDarken(spaceBar, true), spaceBar)
+            spaceBarStateList = pressedStateList(pressedSpaceColor, spaceBar)
         }
         keyTextFilter = colorFilter(keyText)
         actionKeyIconColorFilter = when {
@@ -479,7 +510,10 @@ class DefaultColors (
         TOOL_BAR_KEY_ENABLED_BACKGROUND, EMOJI_CATEGORY_SELECTED, ACTION_KEY_BACKGROUND, CLIPBOARD_PIN -> accent
         SHIFT_KEY_ICON -> if (accentShiftedIcon) accent else keyText
         AUTOFILL_BACKGROUND_CHIP -> if (themeStyle == STYLE_MATERIAL && !hasKeyBorders) background else adjustedBackground
-        GESTURE_PREVIEW, POPUP_KEYS_BACKGROUND, MORE_SUGGESTIONS_BACKGROUND, KEY_PREVIEW_BACKGROUND -> adjustedBackground
+        POPUP_KEYS_BACKGROUND, MORE_SUGGESTIONS_BACKGROUND, KEY_PREVIEW_BACKGROUND -> adjustedBackground
+        GESTURE_PREVIEW -> if (themeStyle == STYLE_IOS_GLASS) {
+            if (isDarkColor(background)) 0xEE2B2E36.toInt() else 0xF2FFFFFF.toInt()
+        } else adjustedBackground
         TOOL_BAR_EXPAND_KEY_BACKGROUND, CLIPBOARD_SUGGESTION_BACKGROUND -> doubleAdjustedBackground
         GESTURE_TRAIL -> gesture
         KEY_TEXT, REMOVE_SUGGESTION_ICON, FUNCTIONAL_KEY_TEXT, KEY_ICON, EMOJI_KEY_TEXT,
@@ -491,8 +525,11 @@ class DefaultColors (
         MORE_SUGGESTIONS_WORD_BACKGROUND, MAIN_BACKGROUND -> background
         KEY_BACKGROUND -> keyBackground
         ACTION_KEY_POPUP_KEYS_BACKGROUND -> if (themeStyle == STYLE_HOLO) adjustedBackground else accent
-        STRIP_BACKGROUND -> if (!hasKeyBorders && themeStyle == STYLE_MATERIAL) adjustedBackground else background
-        NAVIGATION_BAR -> navBar
+        STRIP_BACKGROUND -> if (themeStyle == STYLE_IOS_GLASS) Color.TRANSPARENT
+            else if (!hasKeyBorders && themeStyle == STYLE_MATERIAL) adjustedBackground else background
+        NAVIGATION_BAR -> if (themeStyle == STYLE_IOS_GLASS && keyboardBackground == null)
+            IosGlassFactory.computeSurfaceColor(background, IosGlassFactory.isWindowBlurActive)
+            else navBar
         SUGGESTION_AUTO_CORRECT, EMOJI_CATEGORY, TOOL_BAR_KEY, TOOL_BAR_EXPAND_KEY, ONE_HANDED_MODE_BUTTON -> suggestionText
         MORE_SUGGESTIONS_HINT, SUGGESTED_WORD, SUGGESTION_TYPED_WORD, SUGGESTION_VALID_WORD -> adjustedSuggestionText
         ACTION_KEY_ICON -> Color.WHITE
@@ -529,6 +566,7 @@ class DefaultColors (
     }
 
     override fun setBackground(view: View, color: ColorType) {
+        if (applyIosGlassBackground(view, color, keyboardBackground != null)) return
         if (view.background == null)
             view.setBackgroundColor(Color.WHITE) // set white to make the color filters work
         when (color) {
@@ -564,10 +602,20 @@ class DefaultColors (
 
 class AllColors(private val colorMap: EnumMap<ColorType, Int>, override val themeStyle: String, override val hasKeyBorders: Boolean, backgroundImage: Drawable?) : Colors {
     private var keyboardBackground: Drawable? = backgroundImage
+    override val hasBackgroundImage: Boolean get() = keyboardBackground != null
     private val stateListMap = EnumMap<ColorType, ColorStateList>(ColorType::class.java)
     private var backgroundSetupDone = false
     private val colorFilters = hashMapOf<ColorType, ColorFilter>()
-    override fun get(color: ColorType): Int = colorMap[color] ?: color.default()
+    override fun get(color: ColorType): Int {
+        if (themeStyle == STYLE_IOS_GLASS) {
+            if (color == STRIP_BACKGROUND) return Color.TRANSPARENT
+            if (color == NAVIGATION_BAR && keyboardBackground == null) {
+                val baseBg = colorMap[MAIN_BACKGROUND] ?: MAIN_BACKGROUND.default()
+                return IosGlassFactory.computeSurfaceColor(baseBg, IosGlassFactory.isWindowBlurActive)
+            }
+        }
+        return colorMap[color] ?: color.default()
+    }
 
     override fun setColor(drawable: Drawable, color: ColorType) {
         val colorStateList = stateListMap.getOrPut(color) { pressedStateList(brightenOrDarken(get(color), true), get(color)) }
@@ -584,6 +632,7 @@ class AllColors(private val colorMap: EnumMap<ColorType, Int>, override val them
     }
 
     override fun setBackground(view: View, color: ColorType) {
+        if (applyIosGlassBackground(view, color, keyboardBackground != null)) return
         if (view.background == null)
             view.setBackgroundColor(Color.WHITE) // set white to make the color filters work
         when (color) {
@@ -604,6 +653,67 @@ class AllColors(private val colorMap: EnumMap<ColorType, Int>, override val them
     }
 
     private fun getColorFilter(color: ColorType) = colorFilters.getOrPut(color) { colorFilter(get(color)) }
+}
+
+private fun Colors.applyIosGlassBackground(view: View, color: ColorType, hasCustomBackground: Boolean): Boolean {
+    if (themeStyle != STYLE_IOS_GLASS) {
+        if (color == MAIN_BACKGROUND) view.clipToOutline = false
+        return false
+    }
+    val density = view.resources.displayMetrics.density
+    when (color) {
+        MAIN_BACKGROUND -> {
+            if (hasCustomBackground) {
+                view.clipToOutline = false
+                return false
+            }
+            val isFloating = Settings.getValues().mIsFloatingKeyboard
+            val existing = view.background as? IosGlassSurfaceDrawable
+            if (existing != null) {
+                existing.blurActive = IosGlassFactory.isWindowBlurActive
+                existing.isFloating = isFloating
+            } else {
+                view.background = IosGlassFactory.createSurfaceDrawable(
+                    this, density, IosGlassFactory.isWindowBlurActive, isFloating
+                )
+            }
+            view.outlineProvider = ViewOutlineProvider.BACKGROUND
+            view.clipToOutline = true
+            return true
+        }
+        STRIP_BACKGROUND -> {
+            if (view is SuggestionStripView) {
+                view.background = null
+            } else {
+                view.background = IosGlassFactory.createChipDrawable(
+                    this, density, IosGlassChipDrawable.Style.TRANSPARENT_IDLE
+                )
+            }
+            return true
+        }
+        KEY_PREVIEW_BACKGROUND -> {
+            view.background = IosGlassFactory.createPreviewDrawable(this, density)
+            view.elevation = 0f
+            return true
+        }
+        POPUP_KEYS_BACKGROUND, MORE_SUGGESTIONS_BACKGROUND -> {
+            view.background = IosGlassFactory.createPopupPanelDrawable(this, density)
+            view.elevation = 0f
+            return true
+        }
+        KEY_BACKGROUND, FUNCTIONAL_KEY_BACKGROUND, SPACE_BAR_BACKGROUND,
+        ACTION_KEY_BACKGROUND, CLIPBOARD_SUGGESTION_BACKGROUND, MORE_SUGGESTIONS_WORD_BACKGROUND -> {
+            view.background = IosGlassFactory.createKeyDrawable(this, color, density)
+            return true
+        }
+        ONE_HANDED_MODE_BUTTON -> {
+            view.background = IosGlassFactory.createChipDrawable(
+                this, density, IosGlassChipDrawable.Style.FROSTED_PILL, horizontalInsetDp = 4f, verticalInsetDp = 4f
+            )
+            return true
+        }
+        else -> return false
+    }
 }
 
 private fun colorFilter(color: Int, mode: BlendModeCompat = BlendModeCompat.MODULATE): ColorFilter {

@@ -3,6 +3,7 @@ package helium314.keyboard.latin.utils
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.database.ContentObserver
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -36,6 +37,17 @@ object FoldableUtils {
     fun init(context: Context) {
         isFoldable = getFeatureString(context) != null || hasFoldSensor(context)
         Log.i(TAG, if (isFoldable) "foldable" else "not foldable")
+    }
+
+    /**
+     * Effective folded state combining hinge/display-feature state with screen width.
+     * Prevents OEM hinge-sensor quirks from treating a narrow cover display as unfolded.
+     */
+    fun isEffectivelyFolded(res: Resources): Boolean {
+        if (isFolded) return true
+        val dm = res.displayMetrics
+        val widthDp = dm.widthPixels / dm.density
+        return isFoldable && widthDp < 540f
     }
 
     private fun hasFoldSensor(context: Context): Boolean {

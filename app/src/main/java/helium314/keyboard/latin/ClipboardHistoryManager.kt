@@ -30,6 +30,8 @@ import helium314.keyboard.latin.database.ClipboardDao
 import helium314.keyboard.latin.databinding.ClipboardSuggestionBinding
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.tools.AiSettings
+import helium314.keyboard.latin.tools.ScreenshotClipboardObserver
 import helium314.keyboard.latin.utils.InputTypeUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.ToolbarKey
@@ -45,6 +47,9 @@ class ClipboardHistoryManager(
     private lateinit var clipboardManager: ClipboardManager
     private var clipboardSuggestionView: View? = null
     private var clipboardDao: ClipboardDao? = null
+    private var screenshotObserver: ScreenshotClipboardObserver? = null
+    private var latestAutoScreenshotTimeMs: Long = 0L
+    private var showedScreenshotPermHint = false
     private var tempPrimaryClip = false
 
     fun onCreate() {
@@ -53,9 +58,18 @@ class ClipboardHistoryManager(
         clipboardDao = ClipboardDao.getInstance(latinIME)
         if (latinIME.mSettings.current.mClipboardHistoryEnabled)
             fetchPrimaryClip()
+        screenshotObserver = ScreenshotClipboardObserver(latinIME) { uri, timestampMs, description ->
+            if (!latinIME.mSettings.current.mClipboardHistoryEnabled) return@ScreenshotClipboardObserver
+            if (!AiSettings.isAutoScreenshotClipboardEnabled(latinIME)) return@ScreenshotClipboardObserver
+            clipboardDao?.addClipUri(timestampMs, false, uri, description, latinIME)
+            latestAutoScreenshotTimeMs = timestampMs
+            dontShowCurrentSuggestion = false
+        }.also { it.start() }
     }
 
     fun onDestroy() {
+        screenshotObserver?.stop()
+        screenshotObserver = null
         clipboardManager.removePrimaryClipChangedListener(this)
     }
 
@@ -161,7 +175,20 @@ class ClipboardHistoryManager(
 
     // We do not want to update history while user is visualizing it, so we check retention only
     // when history is about to be shown
-    fun prepareClipboardHistory() = clipboardDao?.clearOldClips(true)
+    fun prepareClipboardHistory() {
+        clipboardDao?.clearOldClips(true)
+        if (AiSettings.isAutoScreenshotClipboardEnabled(latinIME)
+            && !ScreenshotClipboardObserver.hasMediaReadPermission(latinIME)
+            && !showedScreenshotPermHint
+        ) {
+            showedScreenshotPermHint = true
+            latinIME.mKeyboardSwitcher.showToast(
+                "Für Screenshots im Clipboard: ⚙ → KI-Assistent & Tools → Zugriff erlauben",
+                false
+            )
+        }
+        screenshotObserver?.syncRecentScreenshotsNow()
+    }
 
     fun getHistorySize() = clipboardDao?.count() ?: 0
 
@@ -184,17 +211,37 @@ class ClipboardHistoryManager(
         clipboardSuggestionView = null
 
         // get the content, or return null
+        if (!latinIME.mSettings.current.mClipboardHistoryEnabled) return null
         if (!latinIME.mSettings.current.mSuggestClipboardContent) return null
         if (dontShowCurrentSuggestion) return null
         if (parent == null) return null
-        val clipData = clipboardManager.primaryClip ?: return null
-        if (clipData.itemCount == 0) return null
-        val clipItem = clipData.getItemAt(0) ?: return null
+
+        val inputType = editorInfo?.inputType ?: InputType.TYPE_NULL
+        val clipData = clipboardManager.primaryClip
+        val clipItem = if (clipData != null && clipData.itemCount > 0) clipData.getItemAt(0) else null
+        val clipTimestamp = if (clipData != null) ClipboardManagerCompat.getClipTimestamp(clipData) else 0L
+        val clipIsRecent = clipItem != null && (System.currentTimeMillis() - clipTimestamp <= RECENT_TIME_MILLIS)
+
+        // Check if an auto-captured screenshot is newer than the system primary clip
+        val recentScreenshot = if (!InputTypeUtils.isNumberInputType(inputType)
+            && latestAutoScreenshotTimeMs > 0L
+            && System.currentTimeMillis() - latestAutoScreenshotTimeMs <= RECENT_TIME_MILLIS
+            && (!clipIsRecent || latestAutoScreenshotTimeMs >= clipTimestamp)
+        ) {
+            clipboardDao?.getAll()?.firstOrNull {
+                it.filename != null && it.mimeTypes?.any { m -> m.startsWith("image/") } == true
+                    && it.timeStamp >= latestAutoScreenshotTimeMs - 2000L
+            }
+        } else null
+
+        if (recentScreenshot != null) {
+            return buildScreenshotSuggestionView(recentScreenshot, parent)
+        }
+
+        if (clipData == null || clipItem == null || !clipIsRecent) return null
         val hasText = clipData.description?.hasMimeType("text/*") == true
         val hasImage = clipData.description?.hasMimeType("image/*") == true && clipItem.uri != null
         if (!hasText && !hasImage) return null
-        val timeStamp = ClipboardManagerCompat.getClipTimestamp(clipData)
-        if (System.currentTimeMillis() - timeStamp > RECENT_TIME_MILLIS) return null
         val content = clipItem.coerceToText(latinIME)
 
         // create the view
@@ -203,7 +250,6 @@ class ClipboardHistoryManager(
         val clipIcon = KeyboardIconsSet.instance.getIconDrawable(ToolbarKey.PASTE.name.lowercase())
         clipIcon?.setBounds(0, 0, textView.lineHeight, textView.lineHeight) // scale the icon to the text
         textView.setCompoundDrawablesRelative(clipIcon, null, null, null)
-        val inputType = editorInfo?.inputType ?: InputType.TYPE_NULL
         if (hasText) {
             if (TextUtils.isEmpty(content)) return null
             if (InputTypeUtils.isNumberInputType(inputType) && !content.isValidNumber()) return null
@@ -240,6 +286,50 @@ class ClipboardHistoryManager(
         // closeButton.layoutParams.width = textView.lineHeight // scale the icon to the text
         // closeButton.layoutParams.height = textView.lineHeight
         // just shrink the image a little, but don't change button size
+        closeButton.scaleX = 0.8f
+        closeButton.scaleY = 0.8f
+        closeButton.setOnClickListener { removeClipboardSuggestion() }
+
+        val colors = latinIME.mSettings.current.mColors
+        textView.setTextColor(colors.get(ColorType.KEY_TEXT))
+        clipIcon?.let { colors.setColor(it, ColorType.CLIPBOARD_SUGGESTION_ICON) }
+        colors.setColor(closeButton, ColorType.REMOVE_SUGGESTION_ICON)
+        colors.setBackground(binding.root, ColorType.CLIPBOARD_SUGGESTION_BACKGROUND)
+
+        clipboardSuggestionView = binding.root
+        return clipboardSuggestionView
+    }
+
+    private fun buildScreenshotSuggestionView(entry: ClipboardHistoryEntry, parent: ViewGroup): View? {
+        val binding = ClipboardSuggestionBinding.inflate(LayoutInflater.from(latinIME), parent, false)
+        val textView = binding.clipboardSuggestionText
+        val clipIcon = KeyboardIconsSet.instance.getIconDrawable(ToolbarKey.PASTE.name.lowercase())
+        clipIcon?.setBounds(0, 0, textView.lineHeight, textView.lineHeight)
+        textView.setCompoundDrawablesRelative(clipIcon, null, null, null)
+        KeyboardTypeface.applyToTextView(textView)
+        textView.text = "Screenshot"
+
+        val uri = runCatching { entry.getContentUri(latinIME) }.getOrNull() ?: return null
+        val imageView = binding.clipboardSuggestionImage
+        imageView.isVisible = true
+        try {
+            imageView.setImageURI(uri)
+        } catch (e: Exception) {
+            Log.w(TAG, "error displaying screenshot preview", e)
+            return null
+        }
+
+        val onClickListener = View.OnClickListener {
+            dontShowCurrentSuggestion = true
+            latinIME.mKeyboardActionListener.onContent(entry.getContentInfo(latinIME))
+            AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, it, HapticEvent.KEY_PRESS)
+            binding.root.isGone = true
+        }
+        textView.setOnClickListener(onClickListener)
+        imageView.setOnClickListener(onClickListener)
+
+        val closeButton = binding.clipboardSuggestionClose
+        closeButton.setImageDrawable(KeyboardIconsSet.instance.getIconDrawable(ToolbarKey.CLOSE_HISTORY.name.lowercase()))
         closeButton.scaleX = 0.8f
         closeButton.scaleY = 0.8f
         closeButton.setOnClickListener { removeClipboardSuggestion() }

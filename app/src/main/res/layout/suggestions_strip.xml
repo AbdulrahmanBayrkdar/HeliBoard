@@ -8,7 +8,6 @@
 <merge
     xmlns:android="http://schemas.android.com/apk/res/android">
     <LinearLayout
-        android:animateLayoutChanges="true"
         android:id="@+id/suggestions_strip_wrapper"
         android:orientation="horizontal"
         android:layout_width="match_parent"
@@ -48,11 +47,10 @@
         <LinearLayout
             android:id="@+id/suggestions_strip"
             android:orientation="horizontal"
-            android:maxWidth="100dp"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:gravity="center_horizontal"
+            android:gravity="center"
             android:hapticFeedbackEnabled="false"
             android:soundEffectsEnabled="false" />
         <LinearLayout

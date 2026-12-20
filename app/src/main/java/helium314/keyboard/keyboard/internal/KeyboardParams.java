@@ -16,6 +16,7 @@ import androidx.annotation.Nullable;
 
 import helium314.keyboard.keyboard.Key;
 import helium314.keyboard.keyboard.KeyboardId;
+import helium314.keyboard.keyboard.KeyboardTheme;
 import helium314.keyboard.keyboard.internal.keyboard_parser.LocaleKeyboardInfos;
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
 import helium314.keyboard.latin.R;
@@ -220,17 +221,22 @@ public class KeyboardParams {
             final int width = mId.getWidth();
             mOccupiedHeight = height;
             mOccupiedWidth = width;
+            mThemeId = keyboardAttr.getInt(R.styleable.Keyboard_themeId, 0);
             mTopPadding = (int) keyboardAttr.getFraction(
                     R.styleable.Keyboard_keyboardTopPadding, height, height, 0);
             mBottomPadding = (int) (keyboardAttr.getFraction(
                     R.styleable.Keyboard_keyboardBottomPadding, height, height, 0)
                     * sv.mBottomPaddingScale);
+            final float effectiveSidePaddingScale =
+                    (mThemeId == KeyboardTheme.THEME_ID_IOS_GLASS && sv.mSidePaddingScale == 0f)
+                            ? 0.025f
+                            : sv.mSidePaddingScale;
             mLeftPadding = (int) (keyboardAttr.getFraction(
                     R.styleable.Keyboard_keyboardLeftPadding, width, width, 0)
-                    * sv.mSidePaddingScale);
+                    * effectiveSidePaddingScale);
             mRightPadding = (int) (keyboardAttr.getFraction(
                     R.styleable.Keyboard_keyboardRightPadding, width, width, 0)
-                    * sv.mSidePaddingScale);
+                    * effectiveSidePaddingScale);
 
             mBaseWidth = mOccupiedWidth - mLeftPadding - mRightPadding;
             final float defaultKeyWidthFactor = context.getResources().getInteger(R.integer.config_screen_metrics) > 2 ? 0.9f : 1f;
@@ -262,7 +268,6 @@ public class KeyboardParams {
             mPopupKeysTemplate = keyboardAttr.getResourceId(R.styleable.Keyboard_popupKeysTemplate, 0);
             mMaxPopupKeysKeyboardColumn = keyAttr.getInt(R.styleable.Keyboard_Key_maxPopupKeysColumn, 5);
 
-            mThemeId = keyboardAttr.getInt(R.styleable.Keyboard_themeId, 0);
             mIconsSet.loadIcons(context);
 
             // touchPositionResId currently is 0 for popups, and touch_position_correction_data_holo for others

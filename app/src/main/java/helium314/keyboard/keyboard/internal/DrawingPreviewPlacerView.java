@@ -12,6 +12,9 @@ import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.util.AttributeSet;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.RelativeLayout;
 
 import helium314.keyboard.latin.common.CoordinateUtils;
@@ -26,6 +29,28 @@ public final class DrawingPreviewPlacerView extends RelativeLayout {
     public DrawingPreviewPlacerView(final Context context, final AttributeSet attrs) {
         super(context, attrs);
         setWillNotDraw(false);
+    }
+
+    @Override
+    protected void onMeasure(final int widthMeasureSpec, final int heightMeasureSpec) {
+        // When SoftInputWindow uses WRAP_CONTENT (e.g. iOS Glass window blur), key preview
+        // margins inside this RelativeLayout must NEVER expand android.R.id.content taller than
+        // the keyboard itself — otherwise DecorView grows above main_keyboard_frame and exposes
+        // a floating blur band above the keyboard's curved top edge.
+        if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY) {
+            final ViewParent parent = getParent();
+            if (parent instanceof ViewGroup vg && vg.getChildCount() > 0) {
+                final View sibling = vg.getChildAt(0);
+                if (sibling != null && sibling != this && sibling.getMeasuredHeight() > 0) {
+                    super.onMeasure(
+                            widthMeasureSpec,
+                            MeasureSpec.makeMeasureSpec(sibling.getMeasuredHeight(), MeasureSpec.EXACTLY)
+                    );
+                    return;
+                }
+            }
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
     public void setHardwareAcceleratedDrawingEnabled(final boolean enabled) {

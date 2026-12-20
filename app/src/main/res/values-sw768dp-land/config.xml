@@ -16,6 +16,14 @@
     <fraction name="config_keyboard_bottom_padding_holo">3.690%p</fraction>
     <fraction name="config_key_vertical_gap_holo">3.690%p</fraction>
     <fraction name="config_key_horizontal_gap_holo">1.030%p</fraction>
+    <fraction name="config_keyboard_top_padding_ios_glass">1.6%p</fraction>
+    <fraction name="config_keyboard_bottom_padding_ios_glass">2.0%p</fraction>
+    <fraction name="config_key_vertical_gap_ios_glass">2.0%p</fraction>
+    <fraction name="config_key_horizontal_gap_ios_glass">0.85%p</fraction>
+    <fraction name="config_key_letter_ratio_ios_glass">50%</fraction>
+    <fraction name="config_key_large_letter_ratio_ios_glass">40%</fraction>
+    <fraction name="config_key_label_ratio_ios_glass">33%</fraction>
+    <fraction name="config_language_on_spacebar_text_ratio_ios_glass">31%</fraction>
 
     <dimen name="config_popup_keys_keyboard_key_height">81.9dp</dimen>
 
@@ -33,7 +41,7 @@
     <fraction name="config_key_shifted_letter_hint_ratio_lxx">24%</fraction>
     <fraction name="config_language_on_spacebar_text_ratio">30.00%</fraction>
 
-    <dimen name="config_suggestions_strip_height">40dp</dimen>
+    <dimen name="config_suggestions_strip_height">46dp</dimen>
     <dimen name="config_suggestions_strip_edge_key_width">54dp</dimen>
     <fraction name="config_min_more_suggestions_width">50%</fraction>
 

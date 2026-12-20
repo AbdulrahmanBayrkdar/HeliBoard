@@ -13,6 +13,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import helium314.keyboard.keyboard.KeyboardTheme
+import helium314.keyboard.latin.LatinIME
+import helium314.keyboard.latin.settings.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.AnnotatedString
@@ -123,14 +126,29 @@ fun Context.getDisplayContext(): Context {
 /** Override layout parameters to expand SoftInputWindow to the entire screen, See setInputView and SoftInputWindow.updateWidthHeight */
 fun InputMethodService.updateSoftInputWindowLayoutParameters(inputView: View?) {
     val window = window.window ?: return
-    ViewLayoutUtils.updateLayoutHeightOf(window, ViewGroup.LayoutParams.MATCH_PARENT)
+    val sv = Settings.getValues()
+    val isEmojiSearch = (this as? LatinIME)?.isEmojiSearch == true
+    // When iOS Glass style is active and docked, keep SoftInputWindow strictly wrapped to the
+    // keyboard height at the bottom of the screen so Android 12+ setBackgroundBlurRadius ONLY
+    // blurs behind the keyboard itself and NEVER blurs the host app above.
+    val wrapToKeyboard = !isFullscreenMode
+        && !sv.mIsFloatingKeyboard
+        && !isEmojiSearch
+        && sv.mColors.themeStyle == KeyboardTheme.STYLE_IOS_GLASS
+        && !sv.mColors.hasBackgroundImage
+
+    val windowHeight = if (wrapToKeyboard) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
+    ViewLayoutUtils.updateLayoutHeightOf(window, windowHeight)
+    if (wrapToKeyboard) {
+        window.setGravity(Gravity.BOTTOM)
+    }
 
     if (inputView == null) return
-    // In non-fullscreen mode, InputView and its parent inputArea should expand to the entire screen
-    // and be placed at the bottom of SoftInputWindow. In fullscreen mode, these shouldn't
-    // expand to the entire screen and should be coexistent with mExtractedArea above.
+    // In non-fullscreen mode (when not wrapped for iOS Glass blur), InputView and its parent
+    // inputArea expand to the entire screen and sit at the bottom of SoftInputWindow.
+    // In fullscreen mode or iOS Glass wrapped mode, they wrap strictly around the keyboard.
     // See setInputView and com.android.internal.R.layout.input_method.xml.
-    val layoutHeight = if (isFullscreenMode)
+    val layoutHeight = if (isFullscreenMode || wrapToKeyboard)
         ViewGroup.LayoutParams.WRAP_CONTENT
     else
         ViewGroup.LayoutParams.MATCH_PARENT

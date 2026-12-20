@@ -184,6 +184,13 @@ object KeyCode {
     const val BACKGROUND_GATHERING =         -10052 // will be useless after removal of gesture data gathering (keep for compatibility)
     const val BACKGROUND_GATHERING_TEMP_OFF =-10053 // will be useless after removal of gesture data gathering (keep for compatibility)
     const val DPAD =                      -10054
+    const val AI_ASSISTANT =              -10055
+    const val PASSWORD_MANAGER =          -10056
+    const val TRANSLATE =                 -10057
+    const val MORE_TOOLS =                -10058
+    const val HANDWRITING =               -10059
+    const val KEYBOARD_MODE =             -10060
+    const val PASSWORD_MANAGER_DIRECT =   -10061
 
     // Valid in popups and for toolbar key long press only
     const val KEY_REPEAT =                -11000
@@ -212,6 +219,7 @@ object KeyCode {
         TIMESTAMP, CTRL_LEFT, CTRL_RIGHT, ALT_LEFT, ALT_RIGHT, META_LEFT, META_RIGHT, SEND_INTENT_ONE, SEND_INTENT_TWO,
         SEND_INTENT_THREE, EMOJI_SEARCH, INLINE_EMOJI_SEARCH_DONE, META_LOCK,
         BACKGROUND_GATHERING, BACKGROUND_GATHERING_TEMP_OFF, DPAD,
+        AI_ASSISTANT, PASSWORD_MANAGER, TRANSLATE, MORE_TOOLS, HANDWRITING, KEYBOARD_MODE, PASSWORD_MANAGER_DIRECT,
         -> this
 
         KEY_REPEAT if (longPress) -> this

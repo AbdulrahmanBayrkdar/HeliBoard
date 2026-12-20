@@ -17,6 +17,7 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.GestureDetector.SimpleOnGestureListener
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -24,13 +25,20 @@ import android.view.View.OnLongClickListener
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
+import androidx.core.graphics.BlendModeColorFilterCompat
+import androidx.core.graphics.BlendModeCompat
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import helium314.keyboard.event.HapticEvent
 import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.keyboard.KeyboardTheme
+import helium314.keyboard.keyboard.internal.IosGlassAnimations
+import helium314.keyboard.keyboard.internal.IosGlassChipDrawable
+import helium314.keyboard.keyboard.internal.IosGlassFactory
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.AudioAndHapticFeedbackManager
@@ -92,7 +100,15 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         moreSuggestionsContainer = inflater.inflate(R.layout.more_suggestions, null)
 
         val colors = Settings.getValues().mColors
+        val isIosGlass = colors.themeStyle == KeyboardTheme.STYLE_IOS_GLASS
         colors.setBackground(this, ColorType.STRIP_BACKGROUND)
+        val dividerTint = if (isIosGlass) {
+            val isDark = IosGlassFactory.isDarkGlassSurface(colors)
+            BlendModeColorFilterCompat.createBlendModeColorFilterCompat(
+                if (isDark) 0x2AFFFFFF else 0x22000000,
+                BlendModeCompat.SRC_IN
+            )
+        } else null
         repeat(SuggestedWords.MAX_SUGGESTIONS) {
             val word = TextView(context, null, R.attr.suggestionWordStyle)
             word.contentDescription = resources.getString(R.string.spoken_empty_suggestion)
@@ -101,6 +117,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             colors.setBackground(word, ColorType.STRIP_BACKGROUND)
             wordViews.add(word)
             val divider = inflater.inflate(R.layout.suggestion_divider, null)
+            if (dividerTint != null && divider is ImageView) {
+                divider.drawable?.mutate()?.colorFilter = dividerTint
+            }
             dividerViews.add(divider)
             val info = TextView(context, null, R.attr.suggestionWordStyle)
             info.setTextColor(colors.get(ColorType.KEY_TEXT))
@@ -120,7 +139,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private val incognitoIcon = KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.INCOGNITO.name, context)
     private val toolbarArrowIcon = KeyboardIconsSet.instance.getNewDrawable(KeyboardIconsSet.NAME_TOOLBAR_KEY, context)
     private val defaultToolbarBackground: Drawable = toolbarExpandKey.background
-    private val enabledToolKeyBackground = GradientDrawable()
+    private val enabledToolKeyBackground: Drawable
     private var direction = 1 // 1 if LTR, -1 if RTL
 
     private val toolbarKeyLayoutParams = LinearLayout.LayoutParams(
@@ -130,6 +149,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
     init {
         val colors = Settings.getValues().mColors
+        val isIosGlass = colors.themeStyle == KeyboardTheme.STYLE_IOS_GLASS
+        val density = resources.displayMetrics.density
 
         // expand key
         // weird way of setting size (default is config_suggestions_strip_edge_key_width)
@@ -137,15 +158,38 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val toolbarHeight = min(toolbarExpandKey.layoutParams.height, resources.getDimension(R.dimen.config_suggestions_strip_height).toInt())
         toolbarExpandKey.layoutParams.height = toolbarHeight
         toolbarExpandKey.layoutParams.width = toolbarHeight // we want it square
-        colors.setBackground(toolbarExpandKey, ColorType.STRIP_BACKGROUND) // necessary because background is re-used for defaultToolbarBackground
-        colors.setColor(toolbarExpandKey, ColorType.TOOL_BAR_EXPAND_KEY)
-        colors.setColor(toolbarExpandKey.background, ColorType.TOOL_BAR_EXPAND_KEY_BACKGROUND)
+        if (isIosGlass) {
+            val wrapper = findViewById<View>(R.id.suggestions_strip_wrapper)
+            val horizPad = 6.dpToPx(resources)
+            val topPad = 4.dpToPx(resources)
+            val bottomPad = 2.dpToPx(resources)
+            wrapper.setPaddingRelative(horizPad, topPad, horizPad, bottomPad)
+            (toolbarExpandKey.layoutParams as? MarginLayoutParams)?.let { lp ->
+                lp.marginStart = 0
+                lp.marginEnd = 2.dpToPx(resources)
+            }
+            toolbarExpandKey.background = IosGlassFactory.createChipDrawable(
+                colors, density, IosGlassChipDrawable.Style.FROSTED_PILL,
+                horizontalInsetDp = 4f, verticalInsetDp = 4f
+            )
+            IosGlassAnimations.attachFluidTouchSpring(toolbarExpandKey)
+            colors.setColor(toolbarExpandKey, ColorType.TOOL_BAR_EXPAND_KEY)
+            enabledToolKeyBackground = IosGlassFactory.createChipDrawable(
+                colors, density, IosGlassChipDrawable.Style.ACCENT_PILL
+            )
+        } else {
+            colors.setBackground(toolbarExpandKey, ColorType.STRIP_BACKGROUND) // necessary because background is re-used for defaultToolbarBackground
+            colors.setColor(toolbarExpandKey, ColorType.TOOL_BAR_EXPAND_KEY)
+            colors.setColor(toolbarExpandKey.background, ColorType.TOOL_BAR_EXPAND_KEY_BACKGROUND)
 
-        // background indicator for pinned keys
-        val color = colors.get(ColorType.TOOL_BAR_KEY_ENABLED_BACKGROUND) or -0x1000000 // ignore alpha (in Java this is more readable 0xFF000000)
-        enabledToolKeyBackground.colors = intArrayOf(color, Color.TRANSPARENT)
-        enabledToolKeyBackground.gradientType = GradientDrawable.RADIAL_GRADIENT
-        enabledToolKeyBackground.gradientRadius = resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) / 2.1f
+            // background indicator for pinned keys
+            val color = colors.get(ColorType.TOOL_BAR_KEY_ENABLED_BACKGROUND) or -0x1000000 // ignore alpha (in Java this is more readable 0xFF000000)
+            enabledToolKeyBackground = GradientDrawable().apply {
+                this.colors = intArrayOf(color, Color.TRANSPARENT)
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) / 2.1f
+            }
+        }
 
         val mToolbarMode = if (isGone) ToolbarMode.HIDDEN else Settings.getValues().mToolbarMode
         if (mToolbarMode == ToolbarMode.TOOLBAR_KEYS) {
@@ -225,7 +269,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         suggestionsStrip.layoutDirection = newLayoutDirection
     }
 
-    fun setToolbarVisibility(toolbarVisible: Boolean) {
+    @JvmOverloads
+    fun setToolbarVisibility(toolbarVisible: Boolean, animate: Boolean = true) {
+        val wasVisible = toolbarContainer.isVisible
         pinnedKeys.isVisible = !toolbarVisible
         suggestionsStrip.isVisible = !toolbarVisible
         toolbarContainer.isVisible = toolbarVisible
@@ -236,7 +282,23 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             }
         }
 
-        toolbarExpandKey.scaleX = (if (toolbarVisible) -1f else 1f) * direction
+        val targetScaleX = (if (toolbarVisible) -1f else 1f) * direction
+        if (animate && wasVisible != toolbarVisible) {
+            IosGlassAnimations.animateChevronScaleX(toolbarExpandKey, targetScaleX)
+            IosGlassAnimations.animateStripReveal(
+                if (toolbarVisible) toolbarContainer else suggestionsStrip,
+                fromStart = toolbarVisible
+            )
+        } else {
+            IosGlassAnimations.cancelAll(toolbarExpandKey)
+            IosGlassAnimations.cancelAll(toolbarContainer)
+            IosGlassAnimations.cancelAll(suggestionsStrip)
+            toolbarContainer.alpha = 1f
+            toolbarContainer.translationX = 0f
+            suggestionsStrip.alpha = 1f
+            suggestionsStrip.translationX = 0f
+            toolbarExpandKey.scaleX = targetScaleX
+        }
     }
 
     fun setSuggestions(suggestions: SuggestedWords, isRtlLanguage: Boolean) {
@@ -256,15 +318,18 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
 
         if (addCloseButton) {
             val wrapper = LinearLayout(context)
-            suggestionsStrip.doOnNextLayout {
-                wrapper.layoutParams = LinearLayout.LayoutParams(suggestionsStrip.width - 30.dpToPx(resources), LayoutParams.MATCH_PARENT)
-            }
+            wrapper.gravity = Gravity.CENTER_VERTICAL
+            wrapper.layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
             wrapper.addView(view)
             suggestionsStrip.addView(wrapper)
 
             val closeButton = createToolbarKey(context, ToolbarKey.CLOSE_HISTORY)
-            closeButton.layoutParams = toolbarKeyLayoutParams
+            closeButton.layoutParams = LinearLayout.LayoutParams(
+                resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_edge_key_width),
+                LayoutParams.MATCH_PARENT
+            )
             setupKey(closeButton, Settings.getValues().mColors)
+            (closeButton.layoutParams as LinearLayout.LayoutParams).weight = 0f
             closeButton.setOnClickListener {
                 listener.removeExternalSuggestions()
             }
@@ -375,7 +440,13 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 addPinnedKey(context.prefs(), tag)
             } else {
                 removePinnedKey(context.prefs(), tag)
-                toolbar.findViewWithTag<View>(tag).background = defaultToolbarBackground.constantState?.newDrawable(resources)
+                val toolbarKeyView = toolbar.findViewWithTag<View>(tag)
+                val colors = Settings.getValues().mColors
+                if (colors.themeStyle == KeyboardTheme.STYLE_IOS_GLASS) {
+                    colors.setBackground(toolbarKeyView, ColorType.STRIP_BACKGROUND)
+                } else {
+                    toolbarKeyView.background = defaultToolbarBackground.constantState?.newDrawable(resources)
+                }
                 pinnedKeys.removeView(pinnedKeyView)
             }
         }
@@ -541,6 +612,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private fun setupKey(view: ImageButton, colors: Colors) {
         view.setOnClickListener(this)
         view.setOnLongClickListener(this)
+        IosGlassAnimations.attachFluidTouchSpring(view)
         (view.layoutParams as LinearLayout.LayoutParams).weight = 1f
         colors.setColor(view, ColorType.TOOL_BAR_KEY)
         colors.setBackground(view, ColorType.STRIP_BACKGROUND)

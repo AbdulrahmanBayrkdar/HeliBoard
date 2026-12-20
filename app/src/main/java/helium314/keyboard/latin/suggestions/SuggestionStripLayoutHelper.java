@@ -37,6 +37,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import helium314.keyboard.accessibility.AccessibilityUtils;
+import helium314.keyboard.keyboard.KeyboardTheme;
 import helium314.keyboard.keyboard.KeyboardTypeface;
 import helium314.keyboard.latin.InputStyle;
 import helium314.keyboard.latin.R;
@@ -467,9 +468,19 @@ final class SuggestionStripLayoutHelper {
             // {@link TextView#getTag()} is used to get the index in suggestedWords at
             // {@link SuggestionStripView#onClick(View)}.
             wordView.setTag(indexInSuggestedWords);
-            wordView.setText(getStyledSuggestedWord(suggestedWords, indexInSuggestedWords));
+            if (KeyboardTheme.STYLE_IOS_GLASS.equals(Settings.getValues().mColors.getThemeStyle())) {
+                final boolean isPrimary = (indexInSuggestedWords == SuggestedWords.INDEX_OF_AUTO_CORRECTION
+                        && suggestedWords.getWillAutoCorrect())
+                        || (suggestedWords.getInfo(indexInSuggestedWords).isKindOf(SuggestedWordInfo.KIND_TYPED)
+                        && suggestedWords.getTypedWordValid());
+                final String label = suggestedWords.getLabel(indexInSuggestedWords);
+                wordView.setText(label);
+                wordView.setTypeface(KeyboardTypeface.resolveForIosGlass(label, isPrimary));
+            } else {
+                wordView.setText(getStyledSuggestedWord(suggestedWords, indexInSuggestedWords));
+                KeyboardTypeface.applyToTextView(wordView);
+            }
             wordView.setTextColor(getSuggestionTextColor(suggestedWords, indexInSuggestedWords));
-            KeyboardTypeface.applyToTextView(wordView);
             if (SuggestionStripView.DEBUG_SUGGESTIONS) {
                 mDebugInfoViews.get(positionInStrip).setText(suggestedWords.getDebugString(indexInSuggestedWords));
             }
@@ -497,7 +508,11 @@ final class SuggestionStripLayoutHelper {
             wordView.setTextScaleX(1.0f);
             wordView.setCompoundDrawables(null, null, null, null);
             wordView.setTextColor(mColorAutoCorrect);
-            KeyboardTypeface.applyToTextView(wordView);
+            if (KeyboardTheme.STYLE_IOS_GLASS.equals(Settings.getValues().mColors.getThemeStyle())) {
+                wordView.setTypeface(KeyboardTypeface.resolveForIosGlass(punctuation, false));
+            } else {
+                KeyboardTypeface.applyToTextView(wordView);
+            }
             stripView.addView(wordView);
             setLayoutWeight(wordView, 1.0f, mSuggestionsStripHeight);
         }

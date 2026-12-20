@@ -822,7 +822,9 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         }
         else
             spaceText = layoutLanguageOnSpacebar(paint, keyboard.mId.getSubtype(), width);
-        paint.setTypeface(KeyboardTypeface.resolve(spaceText, Typeface.DEFAULT));
+        paint.setTypeface(KeyboardTheme.STYLE_IOS_GLASS.equals(Settings.getValues().mColors.getThemeStyle())
+                ? KeyboardTypeface.resolveForIosGlass(spaceText, false)
+                : KeyboardTypeface.resolve(spaceText, Typeface.DEFAULT));
         // Draw language text with shadow
         final float descent = paint.descent();
         final float textHeight = -paint.ascent() + descent;

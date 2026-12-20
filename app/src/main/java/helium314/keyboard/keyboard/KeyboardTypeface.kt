@@ -4,6 +4,7 @@ package helium314.keyboard.keyboard
 
 import android.content.Context
 import android.graphics.Typeface
+import android.os.Build
 import android.widget.TextView
 import androidx.compose.ui.text.font.FontFamily
 import helium314.keyboard.latin.common.isEmoji
@@ -64,6 +65,41 @@ object KeyboardTypeface {
     fun customFontFamily(): FontFamily? {
         if (!customTypefaceLoaded) customTypeface()
         return cachedCustomFontFamily
+    }
+
+    private val iosGlassRegularTypeface: Typeface by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Typeface.create(Typeface.SANS_SERIF, 400, false)
+        } else {
+            Typeface.create("sans-serif", Typeface.NORMAL)
+        }
+    }
+
+    private val iosGlassMediumTypeface: Typeface by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Typeface.create(Typeface.SANS_SERIF, 500, false)
+        } else {
+            Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+    }
+
+    @JvmStatic
+    fun iosGlassRegular(): Typeface = iosGlassRegularTypeface
+
+    @JvmStatic
+    fun iosGlassMedium(): Typeface = iosGlassMediumTypeface
+
+    @JvmStatic
+    fun isUppercaseLabel(text: CharSequence?): Boolean {
+        if (text.isNullOrEmpty()) return false
+        val cp = Character.codePointAt(text, 0)
+        return Character.isUpperCase(cp)
+    }
+
+    @JvmStatic
+    fun resolveForIosGlass(text: CharSequence?, useMedium: Boolean): Typeface {
+        val defaultFace = if (useMedium) iosGlassMediumTypeface else iosGlassRegularTypeface
+        return resolve(text, defaultFace)
     }
 
     @JvmStatic

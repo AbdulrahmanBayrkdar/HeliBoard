@@ -15,6 +15,7 @@ import android.content.res.Resources;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.util.DisplayMetrics;
 import android.view.ContextThemeWrapper;
 import android.view.inputmethod.EditorInfo;
 
@@ -436,11 +437,28 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
         mPrefs.edit().putBoolean(pref, enabled).apply();
     }
 
+    public static boolean isLargeUnfoldedScreen(final Resources res, final boolean isFolded) {
+        if (isFolded) return false;
+        final DisplayMetrics dm = res.getDisplayMetrics();
+        final float widthDp = dm.widthPixels / dm.density;
+        final float heightDp = dm.heightPixels / dm.density;
+        final float minDimDp = Math.min(widthDp, heightDp);
+        // Unfolded foldables (e.g. Z Fold, Pixel Fold, OnePlus Open, Honor Magic V) and tablets
+        // have wide screens where both dimensions are large (>= 500dp) and width >= 560dp.
+        // Regular phones in landscape have minDimDp ~360-430dp and stay unsplit by default.
+        return widthDp >= 560f && (minDimDp >= 500f || FoldableUtils.INSTANCE.isFoldable());
+    }
+
     public static boolean readSplitKeyboardEnabled(SharedPreferences prefs, boolean isLandscape, boolean isFolded) {
+        return readSplitKeyboardEnabled(prefs, isLandscape, isFolded, Defaults.PREF_ENABLE_SPLIT_KEYBOARD);
+    }
+
+    public static boolean readSplitKeyboardEnabled(
+            SharedPreferences prefs, boolean isLandscape, boolean isFolded, boolean defaultEnabled) {
         String pref = isLandscape
                       ? (isFolded ? PREF_ENABLE_SPLIT_KEYBOARD_FOLDED_LANDSCAPE : PREF_ENABLE_SPLIT_KEYBOARD_LANDSCAPE)
                       : (isFolded ? PREF_ENABLE_SPLIT_KEYBOARD_FOLDED : PREF_ENABLE_SPLIT_KEYBOARD);
-        return prefs.getBoolean(pref, Defaults.PREF_ENABLE_SPLIT_KEYBOARD);
+        return prefs.getBoolean(pref, defaultEnabled);
     }
 
     public static float readSplitSpacerScale(SharedPreferences prefs, boolean landscape, boolean folded) {

@@ -17,6 +17,7 @@ import android.view.Gravity;
 import android.widget.TextView;
 
 import helium314.keyboard.keyboard.Key;
+import helium314.keyboard.keyboard.KeyboardTheme;
 import helium314.keyboard.keyboard.KeyboardTypeface;
 import helium314.keyboard.latin.R;
 import helium314.keyboard.latin.common.StringUtilsKt;
@@ -55,9 +56,17 @@ public class KeyPreviewView extends TextView {
         setTextColor(drawParams.mPreviewTextColor);
         setTextSize(TypedValue.COMPLEX_UNIT_PX, key.selectPreviewTextSize(drawParams)
                 * Settings.getValues().mFontSizeMultiplier);
-        KeyboardTypeface.applyToTextView(this, key.getPreviewLabel(), key.selectPreviewTypeface(drawParams));
+        final String previewLabel = key.getPreviewLabel();
+        if (KeyboardTheme.STYLE_IOS_GLASS.equals(Settings.getValues().mColors.getThemeStyle())) {
+            final boolean useMedium = key.hasFunctionalBackground()
+                    || key.hasActionKeyBackground()
+                    || KeyboardTypeface.isUppercaseLabel(previewLabel);
+            setTypeface(KeyboardTypeface.resolveForIosGlass(previewLabel, useMedium));
+        } else {
+            KeyboardTypeface.applyToTextView(this, previewLabel, key.selectPreviewTypeface(drawParams));
+        }
         // TODO Should take care of temporaryShiftLabel here.
-        setTextAndScaleX(key.getPreviewLabel());
+        setTextAndScaleX(previewLabel);
     }
 
     private void setTextAndScaleX(final String text) {

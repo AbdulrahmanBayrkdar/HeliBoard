@@ -868,6 +868,8 @@ public final class InputLogic {
                 // We need to switch to the shortcut IME. This is handled by LatinIME since the
                 // input logic has no business with IME switching.
             case KeyCode.EMOJI, KeyCode.TOGGLE_ONE_HANDED_MODE, KeyCode.SWITCH_ONE_HANDED_MODE, KeyCode.TOGGLE_FLOATING_WINDOW,
+                 KeyCode.AI_ASSISTANT, KeyCode.PASSWORD_MANAGER, KeyCode.PASSWORD_MANAGER_DIRECT,
+                 KeyCode.TRANSLATE, KeyCode.MORE_TOOLS, KeyCode.HANDWRITING, KeyCode.KEYBOARD_MODE,
                  KeyCode.KEY_REPEAT: // can be configured on main layout using !code/-11000, and we shouldn't crash on this in debug mode
                 break;
             default:

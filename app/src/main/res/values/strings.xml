@@ -713,6 +713,8 @@ New dictionary:
     <string name="icon_style">Icon style</string>
     <!-- Style name for Rounded style -->
     <string name="style_name_Rounded" tools:keep="@string/style_name_Rounded">Rounded</string>
+    <!-- Style name for iOS 27 Glass style -->
+    <string name="style_name_IosGlass" tools:keep="@string/style_name_IosGlass">iOS 27 Glass</string>
     <!-- Option for choosing colors -->
     <string name="theme_colors">Colors</string>
     <!-- Option for choosing colors for night mode -->
@@ -727,6 +729,10 @@ New dictionary:
     <string name="day_night_mode_summary">Appearance will follow system settings</string>
     <!-- Option for setting navbar to follow keyboard color -->
     <string name="theme_navbar">Color navigation bar</string>
+    <!-- Theme name for iOS 27 Glass light theme -->
+    <string name="theme_name_ios_glass_light" tools:keep="@string/theme_name_ios_glass_light">iOS 27 Glass Light</string>
+    <!-- Theme name for iOS 27 Glass dark theme -->
+    <string name="theme_name_ios_glass_dark" tools:keep="@string/theme_name_ios_glass_dark">iOS 27 Glass Dark</string>
     <!-- Theme name for light theme -->
     <string name="theme_name_light" tools:keep="@string/theme_name_light">Light</string>
     <!-- Theme name for holo white theme -->
@@ -1320,6 +1326,15 @@ New dictionary:
     <!-- Link text for gesture data visualization tool (parsed as HTML)
      string will probably be removed once data gathering is finished (end of 2026 latest) -->
     <string name="gesture_data_swipe_o_scope">Tool for visualizing gesture data: &lt;a href=%s&gt;Swipe-O-Scope&lt;/a&gt;</string>
+
+    <!-- Toolbar key names for new Liquid Glass tools -->
+    <string name="ai_assistant">KI-Assistent</string>
+    <string name="password_manager">Pass</string>
+    <string name="translate">Übersetzer</string>
+    <string name="more_tools">Mehr Tools</string>
+    <string name="handwriting">Handschrift</string>
+    <string name="keyboard_mode">Modus</string>
+    <string name="settings_screen_ai_tools">KI-Assistent &amp; Tools</string>
 
     <!-- new strings should go above the section for gesture data gathering -->
 </resources>
