@@ -75,6 +75,7 @@ class KeyboardSwitcher private constructor() {
         view.keyboardActionListener = latinIME.mKeyboardActionListener
         latinIME.prefs().registerOnSharedPreferenceChangeListener(view)
         clipboardHistory = view
+        root.refreshSystemBarInsets()
         return view
     }
     private var clipboardHistory: ClipboardHistoryView? = null
@@ -84,6 +85,7 @@ class KeyboardSwitcher private constructor() {
         view.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled)
         view.setKeyboardActionListener(latinIME.mKeyboardActionListener)
         emojiPalettes = view
+        root.refreshSystemBarInsets()
         return view
     }
     private var emojiPalettes: EmojiPalettesView? = null
@@ -350,6 +352,8 @@ class KeyboardSwitcher private constructor() {
             if (Settings.getValues().mIsFloatingKeyboard) {
                 FloatingKeyboardUtils.setFloating(binding.root)
             }
+            binding.root.refreshSystemBarInsets()
+            binding.root.requestApplyInsets()
             IosGlassAnimations.animateSheetEntrance(binding.wrapperView)
         }
     }
@@ -473,6 +477,7 @@ class KeyboardSwitcher private constructor() {
         val targetHeight = keyboard?.mOccupiedHeight?.takeIf { it > 0 }
             ?: ResourceUtils.getKeyboardHeight(themeContext.resources, Settings.getValues())
         container.isGone = false
+        inputView.root.refreshSystemBarInsets()
         overlay.showPanel(panel, targetHeight)
         syncIosGlassWindowBlur()
     }
@@ -499,6 +504,7 @@ class KeyboardSwitcher private constructor() {
         if (enabled) FloatingKeyboardUtils.setFloating(inputView.root)
         else FloatingKeyboardUtils.disableFloating(inputView.root)
         updateSoftInputWindowLayoutParameters()
+        inputView.root.refreshSystemBarInsets()
         latinIME.updateIosGlassWindowBlur()
         setBackgroundGatheringIndicatorPosition()
     }
@@ -808,6 +814,7 @@ class KeyboardSwitcher private constructor() {
             if (enabled) FloatingKeyboardUtils.setFloating(inputView.root)
             else FloatingKeyboardUtils.disableFloating(inputView.root)
             updateSoftInputWindowLayoutParameters()
+            inputView.root.refreshSystemBarInsets()
             latinIME.updateIosGlassWindowBlur()
             setBackgroundGatheringIndicatorPosition()
         }

@@ -97,6 +97,7 @@ import java.util.concurrent.TimeUnit;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 /**
  * Input method implementation for Qwerty'ish keyboard.
@@ -115,8 +116,9 @@ public class LatinIME extends InputMethodService implements
     final Settings mSettings;
     public final KeyboardActionListener mKeyboardActionListener;
     private int mOriginalNavBarColor = 0;
-    private int mOriginalNavBarFlags = 0;
+    private boolean mOriginalLightNavBar = false;
     private boolean mOriginalNavBarContrastEnforced = true;
+    private boolean mHasSavedNavBarState = false;
     private final IosGlassWindowBlurController mIosGlassBlurController = new IosGlassWindowBlurController();
 
     // UIHandler is needed when creating InputLogic
@@ -951,6 +953,10 @@ public class LatinIME extends InputMethodService implements
             updateIosGlassWindowBlur();
             setNavigationBarColor();
             workaroundForHuaweiStatusBarIssue();
+            final View root = mKeyboardSwitcher.getInputRootView();
+            if (root != null) {
+                root.requestApplyInsets();
+            }
         }
     }
 
@@ -1724,23 +1730,26 @@ public class LatinIME extends InputMethodService implements
         final Window window = getWindow().getWindow();
         if (window == null)
             return;
-        mOriginalNavBarColor = window.getNavigationBarColor();
+        final View view = window.getDecorView();
+        final WindowInsetsControllerCompat controller = new WindowInsetsControllerCompat(window, view);
+        if (!mHasSavedNavBarState) {
+            mOriginalNavBarColor = window.getNavigationBarColor();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                mOriginalNavBarContrastEnforced = window.isNavigationBarContrastEnforced();
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                mOriginalLightNavBar = controller.isAppearanceLightNavigationBars();
+            }
+            mHasSavedNavBarState = true;
+        }
         window.setNavigationBarColor(mIosGlassBlurController.getDrawsNavigationTint() ? Color.TRANSPARENT : color);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            mOriginalNavBarContrastEnforced = window.isNavigationBarContrastEnforced();
             if (KeyboardTheme.isGlassStyle(settingsValues.mColors.getThemeStyle())) {
                 window.setNavigationBarContrastEnforced(false);
             }
         }
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O)
-            return;
-        final View view = window.getDecorView();
-        mOriginalNavBarFlags = view.getSystemUiVisibility();
-        if (ColorUtilKt.isBrightColor(color)) {
-            view.setSystemUiVisibility(mOriginalNavBarFlags | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        } else {
-            view.setSystemUiVisibility(mOriginalNavBarFlags & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            controller.setAppearanceLightNavigationBars(ColorUtilKt.isBrightColor(color));
         }
     }
 
@@ -1749,7 +1758,7 @@ public class LatinIME extends InputMethodService implements
     //  plus it needs someone with a new enough OS
     private void clearNavigationBarColor() {
         final SettingsValues settingsValues = mSettings.getCurrent();
-        if (!settingsValues.mCustomNavBarColor)
+        if (!settingsValues.mCustomNavBarColor || !mHasSavedNavBarState)
             return;
         final Window window = getWindow().getWindow();
         if (window == null) {
@@ -1759,11 +1768,11 @@ public class LatinIME extends InputMethodService implements
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.setNavigationBarContrastEnforced(mOriginalNavBarContrastEnforced);
         }
-
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O)
-            return;
-        final View view = window.getDecorView();
-        view.setSystemUiVisibility(mOriginalNavBarFlags);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            new WindowInsetsControllerCompat(window, window.getDecorView())
+                    .setAppearanceLightNavigationBars(mOriginalLightNavBar);
+        }
+        mHasSavedNavBarState = false;
     }
 
     // On HUAWEI devices with Android 12: a white bar may appear in landscape mode (issue #231)

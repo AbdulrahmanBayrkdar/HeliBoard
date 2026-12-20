@@ -9,16 +9,28 @@ package helium314.keyboard.latin;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Rect;
+import android.os.Build;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.WindowMetrics;
 import android.widget.FrameLayout;
 
+import androidx.annotation.Nullable;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.ViewKt;
+import androidx.core.view.WindowInsetsCompat;
 
 import helium314.keyboard.accessibility.AccessibilityUtils;
 import helium314.keyboard.keyboard.KeyboardSwitcher;
 import helium314.keyboard.keyboard.MainKeyboardView;
+import helium314.keyboard.keyboard.clipboard.ClipboardHistoryView;
+import helium314.keyboard.keyboard.emoji.EmojiPalettesView;
 import helium314.keyboard.latin.common.ColorType;
 import helium314.keyboard.latin.settings.Settings;
 import helium314.keyboard.latin.suggestions.MoreSuggestionsView;
@@ -30,9 +42,14 @@ import kotlin.Unit;
 public final class InputView extends FrameLayout {
     private final Rect mInputViewRect = new Rect();
     private MainKeyboardView mMainKeyboardView;
+    private ViewGroup mKeyboardWrapperView;
     private KeyboardTopPaddingForwarder mKeyboardTopPaddingForwarder;
     private MoreSuggestionsViewCanceler mMoreSuggestionsViewCanceler;
     private MotionEventForwarder<?, ?> mActiveForwarder;
+    @Nullable
+    private WindowInsetsCompat mLastDispatchedInsets;
+    private int mLastKnownNavBottom;
+    private int mLastKnownOrientation = -1;
 
     public InputView(final Context context, final AttributeSet attrs) {
         super(context, attrs, 0);
@@ -43,12 +60,162 @@ public final class InputView extends FrameLayout {
         super.onFinishInflate();
         final SuggestionStripView suggestionStripView =
                 findViewById(R.id.suggestion_strip_view);
+        mKeyboardWrapperView = findViewById(R.id.keyboard_view_wrapper);
         mMainKeyboardView = findViewById(R.id.keyboard_view);
         mKeyboardTopPaddingForwarder = new KeyboardTopPaddingForwarder(
                 mMainKeyboardView, suggestionStripView);
         mMoreSuggestionsViewCanceler = new MoreSuggestionsViewCanceler(
                 mMainKeyboardView, suggestionStripView);
+        ViewCompat.setOnApplyWindowInsetsListener(this, (v, insets) -> {
+            mLastDispatchedInsets = insets;
+            final int[] applied = applySafeSystemBarInsets(insets, true);
+            return insets.inset(applied[0], 0, applied[1], applied[2]);
+        });
         ViewKt.doOnNextLayout(this, this::onNextLayout);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        requestApplyInsets();
+    }
+
+    @Override
+    public void onWindowFocusChanged(final boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus) {
+            requestApplyInsets();
+        }
+    }
+
+    public void refreshSystemBarInsets() {
+        if (mLastDispatchedInsets != null) {
+            applySafeSystemBarInsets(mLastDispatchedInsets, true);
+            return;
+        }
+        final WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(this);
+        if (rootInsets != null) {
+            applySafeSystemBarInsets(rootInsets, false);
+        }
+        requestApplyInsets();
+    }
+
+    /**
+     * Replaces unreliable deprecated {@code fitsSystemWindows} on keyboard panels with explicit
+     * {@link WindowInsetsCompat} handling. Uses the actual insets dispatched to {@code InputView}
+     * (including ignoring-visibility system bar insets so transient nav-bar hiding never drops
+     * the bottom row onto the system {@code v} / keyboard-switcher buttons).
+     *
+     * @return applied {@code [left, right, bottom]} inset pixels.
+     */
+    private int[] applySafeSystemBarInsets(@Nullable final WindowInsetsCompat insets,
+            final boolean alreadyAdjustedByAncestors) {
+        final int[] zero = new int[] { 0, 0, 0 };
+        if (mKeyboardWrapperView == null) {
+            return zero;
+        }
+        if (Settings.getValues().mIsFloatingKeyboard) {
+            applyPanelInsets(0, 0, 0);
+            return zero;
+        }
+
+        final int orientation = getResources().getConfiguration().orientation;
+        if (orientation != mLastKnownOrientation) {
+            mLastKnownOrientation = orientation;
+            mLastKnownNavBottom = 0;
+        }
+
+        int bottom = 0;
+        int left = 0;
+        int right = 0;
+        if (insets != null) {
+            final Insets visibleBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            final Insets stableBars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars());
+            bottom = Math.max(visibleBars.bottom, stableBars.bottom);
+
+            if (Build.VERSION.SDK_INT >= 35) {
+                final int sideMask = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
+                final Insets visibleSide = insets.getInsets(sideMask);
+                final Insets stableSide = insets.getInsetsIgnoringVisibility(sideMask);
+                left = Math.max(visibleSide.left, stableSide.left);
+                right = Math.max(visibleSide.right, stableSide.right);
+            } else {
+                left = Math.max(visibleBars.left, stableBars.left);
+                right = Math.max(visibleBars.right, stableBars.right);
+            }
+
+            if (!alreadyAdjustedByAncestors) {
+                bottom = Math.max(0, bottom - getAncestorBottomInset());
+            }
+        }
+
+        if (bottom > 0) {
+            mLastKnownNavBottom = bottom;
+        } else if (Build.VERSION.SDK_INT >= 35
+                || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mLastKnownNavBottom > 0)) {
+            // Safety net: if SoftInputWindow transiently reports 0 bottom inset while a bottom
+            // navigation bar still exists and ancestors did not reserve it, keep the panels lifted.
+            final WindowManager wm = getContext().getSystemService(WindowManager.class);
+            if (wm != null) {
+                final WindowMetrics metrics = wm.getCurrentWindowMetrics();
+                final android.graphics.Insets wmNav = metrics.getWindowInsets()
+                        .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars());
+                if (wmNav.bottom > 0) {
+                    final int fallback = Math.max(wmNav.bottom, mLastKnownNavBottom);
+                    bottom = Math.max(0, fallback - getAncestorBottomInset());
+                }
+            }
+        }
+
+        applyPanelInsets(left, right, bottom);
+        return new int[] { left, right, bottom };
+    }
+
+    private int getAncestorBottomInset() {
+        final View decor = getRootView();
+        int ancestorBottom = 0;
+        View current = mKeyboardWrapperView;
+        while (current != null) {
+            ancestorBottom += current.getPaddingBottom();
+            final ViewGroup.LayoutParams lp = current.getLayoutParams();
+            if (lp instanceof MarginLayoutParams mlp) {
+                ancestorBottom += mlp.bottomMargin;
+            }
+            if (current == decor) break;
+            final ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return ancestorBottom;
+    }
+
+    private void applyPanelInsets(final int left, final int right, final int bottom) {
+        boolean changed = false;
+        for (int i = 0; i < mKeyboardWrapperView.getChildCount(); i++) {
+            final View child = mKeyboardWrapperView.getChildAt(i);
+            if (child == mMainKeyboardView
+                    || child instanceof EmojiPalettesView
+                    || child instanceof ClipboardHistoryView
+                    || child.getId() == R.id.tools_panel_container) {
+                if (child.getPaddingLeft() != left
+                        || child.getPaddingRight() != right
+                        || child.getPaddingBottom() != bottom) {
+                    child.setPadding(left, child.getPaddingTop(), right, bottom);
+                    changed = true;
+                }
+            }
+        }
+        if (changed) {
+            final boolean wasInLayout = isInLayout();
+            post(() -> {
+                if (wasInLayout && mKeyboardWrapperView != null) {
+                    for (int i = 0; i < mKeyboardWrapperView.getChildCount(); i++) {
+                        mKeyboardWrapperView.getChildAt(i).requestLayout();
+                    }
+                    requestLayout();
+                }
+                KeyboardSwitcher.getInstance().syncIosGlassWindowBlur();
+            });
+        }
     }
 
     public void setKeyboardTopPadding(final int keyboardTopPadding) {
@@ -112,6 +279,7 @@ public final class InputView extends FrameLayout {
 
         // Work around inset application being unreliable
         requestApplyInsets();
+        refreshSystemBarInsets();
 
         // need to update the floating keyboard position after applying insets
         if (Settings.getValues().mIsFloatingKeyboard)
