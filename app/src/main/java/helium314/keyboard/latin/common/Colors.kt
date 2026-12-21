@@ -705,7 +705,9 @@ private fun Colors.applyIosGlassBackground(view: View, color: ColorType, hasCust
         }
         KEY_BACKGROUND, FUNCTIONAL_KEY_BACKGROUND, SPACE_BAR_BACKGROUND,
         ACTION_KEY_BACKGROUND, CLIPBOARD_SUGGESTION_BACKGROUND, MORE_SUGGESTIONS_WORD_BACKGROUND -> {
-            view.background = IosGlassFactory.createKeyDrawable(this, color, density)
+            // Opal already has a single continuous glass capsule behind the suggestions.
+            view.background = if (themeStyle == STYLE_OPAL && color == CLIPBOARD_SUGGESTION_BACKGROUND)
+                null else IosGlassFactory.createKeyDrawable(this, color, density)
             return true
         }
         ONE_HANDED_MODE_BUTTON -> {

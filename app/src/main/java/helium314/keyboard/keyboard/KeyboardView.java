@@ -16,7 +16,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Paint.Align;
-import android.graphics.PointF;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.Typeface;
@@ -72,11 +71,7 @@ public class KeyboardView extends View {
     private final Rect mKeyBackgroundPadding = new Rect();
     private static final float KET_TEXT_SHADOW_RADIUS_DISABLED = -1.0f;
     private final Colors mColors;
-    protected final boolean mIsOpal;
-    // Keep the touch local to each key through release, including overlapping thumb presses.
-    private final HashMap<Key, PointF> mOpalTouches = new HashMap<>();
-    private long mLastOpalPress;
-    private boolean mFastTyping;
+    private final boolean mIsOpal;
     private float mKeyScaleForText;
     protected float mFontSizeMultiplier;
     protected float mHintFontSizeMultiplier;
@@ -207,7 +202,6 @@ public class KeyboardView extends View {
         mKeyboard = keyboard;
         mFluidPressedKeys.clear();
         mFluidReleaseStartMs.clear();
-        mOpalTouches.clear();
         mKeyScaleForText = (float) Math.sqrt(1 / Settings.getValues().mKeyboardHeightScale);
         int scale = Math.min(2 * keyboard.mMostCommonKeyWidth, keyboard.mMostCommonKeyHeight - keyboard.mVerticalGap);
         int scaledKeySize = (int) (scale * mKeyScaleForText);
@@ -363,22 +357,6 @@ public class KeyboardView extends View {
         }
     }
 
-    protected void updateOpalTouch(@Nullable Key key, float x, float y, long time, boolean down) {
-        if (key == null || !key.isPressed()) return;
-        if (down) {
-            mFastTyping = time - mLastOpalPress < 140;
-            mLastOpalPress = time;
-        }
-        PointF point = mOpalTouches.get(key);
-        if (point == null) {
-            point = new PointF();
-            mOpalTouches.put(key, point);
-        }
-        point.set((x - getPaddingLeft() - key.getDrawX()) / Math.max(1, key.getDrawWidth()),
-                (y - getPaddingTop() - key.getY()) / Math.max(1, key.getHeight()));
-        invalidateKey(key);
-    }
-
     private boolean isOpalNumber(final Key key) {
         return mIsOpal && mKeyboard != null && mKeyboard.mId.getElement().isAlphabet()
                 && mKeyboard.mId.getNumberRowEnabled() && Character.isDigit(key.getCode());
@@ -389,7 +367,7 @@ public class KeyboardView extends View {
         if (!mFluidKeysEnabled || key.isSpacer()) {
             return -1f;
         }
-        final float pressDelta = mIsOpal ? 0.035f : FLUID_KEY_PRESS_SCALE_DELTA;
+        final float pressDelta = mIsOpal ? 0f : FLUID_KEY_PRESS_SCALE_DELTA;
         if (key.isPressed()) {
             mFluidPressedKeys.add(key);
             mFluidReleaseStartMs.remove(key);
@@ -406,12 +384,13 @@ public class KeyboardView extends View {
             return 0f;
         }
         final long elapsed = mFluidFrameTimeMs - releaseStart;
-        final long springMs = mIsOpal ? (mFastTyping ? 105 : 155) : FLUID_KEY_SPRING_DURATION_MS;
-        final long glowMs = mIsOpal ? (mFastTyping ? 85 : 135) : FLUID_KEY_GLOW_DURATION_MS;
+        final long springMs = mIsOpal ? 100 : FLUID_KEY_SPRING_DURATION_MS;
+        final long glowMs = mIsOpal ? springMs : FLUID_KEY_GLOW_DURATION_MS;
         if (elapsed >= springMs) {
             mFluidReleaseStartMs.remove(key);
             return 0f;
         }
+        if (mIsOpal) return 1f - elapsed / (float) glowMs;
         // True analytically solved underdamped spring response:
         // depresses to 0.955f -> smoothly rebounds past 1.0f to ~1.010f -> lands cleanly at 1.000f (cos(1.5*PI) == 0).
         final double p = elapsed / (double) springMs;
@@ -449,8 +428,7 @@ public class KeyboardView extends View {
             final Drawable background = key.selectBackgroundDrawable(
                     mKeyBackground, mFunctionalKeyBackground, mSpacebarBackground, actionBg);
             if (mIsOpal && background instanceof IosGlassKeyDrawable opal) {
-                final PointF point = mOpalTouches.get(key);
-                opal.setOpalKey(point == null ? .5f : point.x, point == null ? .5f : point.y, isOpalNumber(key));
+                opal.setNumberRow(isOpalNumber(key));
             }
             if (fluidGlow >= 0f && background instanceof IosGlassKeyDrawable glassBg) {
                 glassBg.setFluidPressFraction(fluidGlow);
@@ -520,7 +498,7 @@ public class KeyboardView extends View {
             } else {
                 paint.setTypeface(KeyboardTypeface.resolve(label, key.selectTypeface(params)));
             }
-            paint.setTextSize(key.selectTextSize(params) * mFontSizeMultiplier * (isOpalNumber(key) ? .83f : 1f));
+            paint.setTextSize(key.selectTextSize(params) * mFontSizeMultiplier * (isOpalNumber(key) ? .73f : 1f));
             final float labelCharHeight = TypefaceUtils.getReferenceCharHeight(paint);
             final float labelCharWidth = TypefaceUtils.getReferenceCharWidth(paint);
 
@@ -763,7 +741,6 @@ public class KeyboardView extends View {
         super.onDetachedFromWindow();
         mFluidPressedKeys.clear();
         mFluidReleaseStartMs.clear();
-        mOpalTouches.clear();
         freeOffscreenBuffer();
     }
 

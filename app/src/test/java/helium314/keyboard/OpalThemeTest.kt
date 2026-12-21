@@ -144,7 +144,7 @@ class OpalThemeTest {
         val mode = if (night) "dark" else "light"
         fun save(name: String) {
             val file = File("build/reports/opal", "opal-$mode-$name.png")
-            file.parentFile.mkdirs()
+            checkNotNull(file.parentFile).mkdirs()
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         sheet.blurActive = false
@@ -165,9 +165,24 @@ class OpalThemeTest {
         val warm = renderBackdrop("warm", 0xFFE59B73.toInt(), 0xFFFAAC74.toInt(), 0xFFED6976.toInt(), 0xFF994363.toInt())
         val cool = renderBackdrop("cool", 0xFF174E80.toInt(), 0xFF2FBEB6.toInt(), 0xFF53A9D1.toInt(), 0xFF5058AC.toInt())
         assertNotEquals(warm, cool)
+        if (night) {
+            // Simulate the low-light case where opaque function keys used to look black.
+            val dusk = intArrayOf(0xFFAC4B33.toInt(), 0xFF503B68.toInt(), 0xFF171632.toInt(), 0xFF0F1022.toInt())
+            val backdrop = Paint().apply {
+                shader = LinearGradient(0f, 0f, width * .35f, frame.height.toFloat(),
+                    dusk, null, Shader.TileMode.CLAMP)
+            }
+            canvas.drawPaint(backdrop)
+            frame.draw(canvas)
+            save("dusk")
+        }
         assertTrue(frame.clipToOutline)
         assertTrue(suggestions.width > width / 2, "suggestions ${suggestions.width}, strip ${strip.width}, keyboard $width")
-        assertTrue(suggestions.background != null)
+        val capsule = checkNotNull(suggestions.background)
+        val clipboard = View(context)
+        colors.setBackground(clipboard, ColorType.CLIPBOARD_SUGGESTION_BACKGROUND)
+        strip.setExternalSuggestionView(clipboard, false)
+        assertTrue(clipboard.background == null && suggestions.background === capsule)
         strip.setToolbarVisibility(true, false)
         assertEquals(View.GONE, suggestions.visibility)
         assertEquals(View.VISIBLE, root.findViewById<View>(R.id.toolbar_container).visibility)
@@ -272,11 +287,12 @@ class OpalThemeTest {
                 ColorType.KEY_BACKGROUND to true, ColorType.FUNCTIONAL_KEY_BACKGROUND to false)) {
                 val key = IosGlassFactory.createKeyDrawable(colors, type, 1f) as IosGlassKeyDrawable
                 key.setBounds(30, 25, 70, 75)
-                key.setOpalKey(.5f, .5f, number)
+                key.numberRow = number
                 val warm = render(Color.RED, key)
                 val cool = render(Color.BLUE, key)
-                assertTrue(Color.red(warm) > Color.blue(warm))
-                assertTrue(Color.blue(cool) > Color.red(cool))
+                // Keep a visible share of the host app's color even under the key material.
+                assertTrue(Color.red(warm) - Color.blue(warm) >= 70)
+                assertTrue(Color.blue(cool) - Color.red(cool) >= 70)
                 for (backdrop in listOf(Color.BLACK, Color.WHITE)) {
                     val fill = render(backdrop, key)
                     for (label in listOf(ColorType.KEY_TEXT, ColorType.KEY_HINT_TEXT)) {
@@ -293,7 +309,7 @@ class OpalThemeTest {
         }
     }
 
-    @Test fun dayAndNightRenderWithContrastAndTouchHighlight() {
+    @Test fun dayAndNightRenderWithFlatKeysAndUniformTouchFeedback() {
         for (night in listOf(false, true)) {
             SettingsActivity.forceNight = night
             val colors = KeyboardTheme.getColorsForCurrentTheme(context)
@@ -312,14 +328,26 @@ class OpalThemeTest {
             key.setBounds(0, 0, 40, 50)
             canvas.translate(180f, 90f)
             key.draw(canvas)
-            assertEquals(bitmap.getPixel(200, 115), bitmap.getPixel(200, 90))
-            val fill = ColorUtils.setAlphaComponent(bitmap.getPixel(200, 115), 255)
-            assertTrue(ColorUtils.calculateContrast(colors.get(ColorType.KEY_TEXT), fill) > 4.5)
+            fun checkFlatKey(): Int {
+                val center = bitmap.getPixel(200, 115)
+                for (y in 90 until 140) assertEquals(center, bitmap.getPixel(200, y))
+                for (x in 180 until 220) assertEquals(center, bitmap.getPixel(x, 115))
+                assertTrue(ColorUtils.calculateContrast(colors.get(ColorType.KEY_TEXT), center) > 4.5)
+                return center
+            }
+            val idle = checkFlatKey()
+            fun redraw(): Int {
+                bitmap.eraseColor(fallback)
+                key.draw(canvas)
+                return checkFlatKey()
+            }
             key.fluidPressFraction = 1f
-            key.setOpalKey(.2f, .5f, false)
-            key.draw(canvas)
-            assertTrue(ColorUtils.calculateLuminance(bitmap.getPixel(188, 115)) >
-                ColorUtils.calculateLuminance(bitmap.getPixel(212, 115)))
+            assertNotEquals(idle, redraw())
+            key.numberRow = true
+            key.fluidPressFraction = 0f
+            assertEquals(fallback, redraw())
+            key.fluidPressFraction = 1f
+            assertNotEquals(fallback, redraw())
         }
     }
 }

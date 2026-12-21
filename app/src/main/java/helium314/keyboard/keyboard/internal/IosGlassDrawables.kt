@@ -38,11 +38,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * Programmatic minimalist Apple-grade "iOS 27 Liquid Glass" drawables and window blur helper.
- * Clean, flat, architectural frosted glass: zero 3D bevels, zero glossy bubbles, zero drop shadows,
- * whisper-thin hairlines, curved top glass sheet, and real Android 12+ cross-window GPU blur.
- */
+/** Shared glass shapes, interaction states and Android window blur for Opal and iOS Glass. */
 object IosGlassFactory {
     const val WINDOW_BLUR_RADIUS_PX = 44
     const val KEY_CORNER_RADIUS_DP = 9f
@@ -73,7 +69,6 @@ object IosGlassFactory {
         }
         val opal = colors.themeStyle == KeyboardTheme.STYLE_OPAL
         val isPill = colorType == ColorType.CLIPBOARD_SUGGESTION_BACKGROUND
-            || (opal && colorType == ColorType.SPACE_BAR_BACKGROUND)
         val isAccent = colorType == ColorType.ACTION_KEY_BACKGROUND
             || colorType == ColorType.ACTION_KEY_POPUP_KEYS_BACKGROUND
         val isFunctional = colorType == ColorType.FUNCTIONAL_KEY_BACKGROUND
@@ -92,6 +87,7 @@ object IosGlassFactory {
                 pressedFill = pressedPopup,
                 isDarkSurface = isDark,
                 isPill = false,
+                opal = opal,
                 isAccent = true,
                 isFunctional = false,
                 transparentWhenIdle = true,
@@ -100,24 +96,24 @@ object IosGlassFactory {
         }
 
         val normalFill = if (opal) rawFill else adaptGlassFill(rawFill, isDark, isAccent, isFunctional)
-        val pressedFill = if (opal && !isAccent) {
-            // Keep the backdrop visible through a press, too.
-            ColorUtils.blendARGB(normalFill, if (isDark) 0xB0101010.toInt() else 0xCCFFFFFF.toInt(), .48f)
+        val pressedFill = if (opal) {
+            // A uniform change in tone is the only feedback on the key surface.
+            when {
+                isAccent -> if (isDark) 0xDF686868.toInt() else 0xD8080808.toInt()
+                isDark -> 0xA8686868.toInt()
+                else -> 0xD8FFFFFF.toInt()
+            }
         } else computePressedGlassFill(normalFill, isDark, isAccent, isFunctional)
         return IosGlassKeyDrawable(
             density = density,
             normalFill = normalFill,
             pressedFill = pressedFill,
             isDarkSurface = isDark,
-            isPill = isPill || (opal && isAccent),
+            isPill = isPill,
             opal = opal,
             isAccent = isAccent,
             isFunctional = isFunctional,
-            cornerRadiusDp = when {
-                !opal -> KEY_CORNER_RADIUS_DP
-                isFunctional -> 14f
-                else -> 11f
-            },
+            cornerRadiusDp = if (opal) 10f else KEY_CORNER_RADIUS_DP,
         )
     }
 
@@ -195,8 +191,9 @@ object IosGlassFactory {
             // Never expose sharp text underneath when system blur is unavailable.
             val opacity = when {
                 !blurActive -> 255
-                isDarkColor(baseBg) -> 138
-                else -> 102
+                // The unboxed digits sit directly on this surface.
+                isDarkColor(baseBg) -> 148
+                else -> 142
             }
             return ColorUtils.setAlphaComponent(baseBg, opacity)
         }
@@ -262,13 +259,6 @@ object IosGlassFactory {
     }
 }
 
-/**
- * Minimalist flat Liquid Glass keycap drawable:
- * - Clean uniform translucent glass fill (no 3D glossy bubble, no drop shadow)
- * - Cohesive sleek rounded corners (9dp)
- * - Whisper-thin flat hairline border (0.55dp) for crisp edge definition without 3D emboss
- * - Clean instant pressed-state opacity/tint shift
- */
 class IosGlassKeyDrawable(
     private val density: Float,
     @ColorInt private val normalFill: Int,
@@ -287,15 +277,7 @@ class IosGlassKeyDrawable(
     private var drawableAlpha = 255
     /** Optional 0f..1f fluid press interpolation driven by KeyboardView; negative uses boolean isPressed. */
     var fluidPressFraction: Float = -1f
-    private var lightX = .5f
-    private var lightY = .28f
-    private var numberRow = false
-
-    fun setOpalKey(x: Float, y: Float, number: Boolean) {
-        lightX = x.coerceIn(.08f, .92f)
-        lightY = y.coerceIn(.08f, .92f)
-        numberRow = number
-    }
+    var numberRow = false
 
     private val strokeWidth = max(1f, 0.55f * density)
 
@@ -359,7 +341,7 @@ class IosGlassKeyDrawable(
             return
         }
 
-        if (transparentWhenIdle && pressT <= 0.01f) return
+        if ((transparentWhenIdle || numberRow) && pressT <= 0.01f) return
 
         keyRect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
         val maxRadius = min(w, h) * 0.5f
@@ -372,24 +354,24 @@ class IosGlassKeyDrawable(
             else -> ColorUtils.blendARGB(normalFill, pressedFill, pressT)
         }
         fillPaint.color = applyDrawableAlpha(blendedFill)
-        if (numberRow) fillPaint.alpha = (fillPaint.alpha * (.54f + .46f * pressT)).roundToInt()
+        if (numberRow) fillPaint.alpha = (fillPaint.alpha * pressT).roundToInt()
         canvas.drawRoundRect(keyRect, radius, radius, fillPaint)
 
-        // 1b. Subtle Liquid-Glass specular luminance bloom active ONLY while pressed/releasing
-        //     (idle keys stay 100% flat & minimalist; tapped keys glow smoothly like real glass)
+        if (opal) return
+
+        // iOS Glass keeps its highlight and fine edge.
         if (pressT > 0.015f) {
             val glowStrength = pressT * pressT
             val shimmerRadius = max(w, h) * 0.85f
             shimmerMatrix.reset()
             shimmerMatrix.setScale(shimmerRadius, shimmerRadius)
-            shimmerMatrix.postTranslate(keyRect.left + w * lightX, keyRect.top + h * lightY)
+            shimmerMatrix.postTranslate(keyRect.left + w * .5f, keyRect.top + h * .28f)
             shimmerShader.setLocalMatrix(shimmerMatrix)
             shimmerPaint.shader = shimmerShader
             shimmerPaint.alpha = (drawableAlpha * glowStrength).roundToInt().coerceIn(0, 255)
             canvas.drawRoundRect(keyRect, radius, radius, shimmerPaint)
         }
 
-        if (opal) return
         // 2. Whisper-thin minimalist flat glass hairline (gently brightens during glass pulse)
         val halfStroke = strokeWidth * 0.5f
         strokeRect.set(
@@ -789,11 +771,15 @@ class IosGlassChipDrawable(
             }
             Style.FROSTED_PILL -> {
                 fillColor = if (opal && isDarkSurface) {
-                    if (isPressed) 0x98202020.toInt() else 0x72303030
+                    if (isPressed) 0x78242424 else 0x443C3C3C
                 } else if (isDarkSurface) {
                     if (isPressed) 0x32FFFFFF else 0x1AFFFFFF
                 } else {
-                    if (isPressed) 0xBCFFFFFF.toInt() else 0x80FFFFFF.toInt()
+                    when {
+                        isPressed -> 0xBCFFFFFF.toInt()
+                        opal -> 0x46FFFFFF
+                        else -> 0x80FFFFFF.toInt()
+                    }
                 }
                 rimColor = if (isDarkSurface) 0x18FFFFFF else 0x12000000
             }

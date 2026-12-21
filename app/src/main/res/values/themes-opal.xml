@@ -8,17 +8,23 @@
     <!-- Inherit the responsive geometry, preview and popup layouts of the glass family. -->
     <style name="KeyboardTheme.Opal" parent="KeyboardTheme.IosGlass">
         <item name="keyboardStyle">@style/Keyboard.Opal</item>
+        <item name="mainKeyboardViewStyle">@style/MainKeyboardView.Opal</item>
         <item name="popupKeysKeyboardStyle">@style/PopupKeysKeyboard.Opal</item>
         <item name="suggestionWordStyle">@style/SuggestionWord.Opal</item>
     </style>
     <style name="Keyboard.Opal" parent="Keyboard.IosGlass">
         <item name="themeId">Opal</item>
     </style>
+    <style name="MainKeyboardView.Opal" parent="MainKeyboardView.IosGlass">
+        <item name="keyLetterSize">48%</item>
+        <item name="keyLargeLetterRatio">41%</item>
+        <item name="languageOnSpacebarTextRatio">28%</item>
+    </style>
     <style name="PopupKeysKeyboard.Opal" parent="PopupKeysKeyboard.IosGlass">
         <item name="themeId">Opal</item>
     </style>
     <style name="SuggestionWord.Opal" parent="SuggestionWord.IosGlass">
-        <item name="android:textSize">15dp</item>
+        <item name="android:textSize">14dp</item>
         <item name="android:paddingLeft">5dp</item>
         <item name="android:paddingRight">5dp</item>
     </style>

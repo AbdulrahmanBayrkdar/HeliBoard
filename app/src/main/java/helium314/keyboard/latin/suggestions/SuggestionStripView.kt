@@ -173,10 +173,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 toolbarExpandKey.layoutParams.height = diameter
                 toolbarExpandKey.setPadding(0, 0, 0, 0)
                 suggestionsStrip.background = IosGlassFactory.createChipDrawable(
-                    colors, density, IosGlassChipDrawable.Style.FROSTED_PILL, 2f, 3f
+                    colors, density, IosGlassChipDrawable.Style.FROSTED_PILL, 2f, 5f
                 )
                 toolbarContainer.background = IosGlassFactory.createChipDrawable(
-                    colors, density, IosGlassChipDrawable.Style.FROSTED_PILL, 2f, 3f
+                    colors, density, IosGlassChipDrawable.Style.FROSTED_PILL, 2f, 5f
                 )
             }
             (toolbarExpandKey.layoutParams as? MarginLayoutParams)?.let { lp ->
@@ -184,7 +184,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 lp.marginEnd = 2.dpToPx(resources)
             }
             toolbarExpandKey.background = IosGlassFactory.createChipDrawable(
-                colors, density, IosGlassChipDrawable.Style.FROSTED_PILL,
+                colors, density,
+                if (opal) IosGlassChipDrawable.Style.TRANSPARENT_IDLE else IosGlassChipDrawable.Style.FROSTED_PILL,
                 horizontalInsetDp = 4f, verticalInsetDp = 4f
             )
             IosGlassAnimations.attachFluidTouchSpring(toolbarExpandKey)
@@ -235,7 +236,7 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
                 button.setImageResource(R.drawable.ic_opal_sparkle)
                 button.setColorFilter(colors.get(ColorType.GESTURE_TRAIL))
                 button.background = IosGlassFactory.createChipDrawable(
-                    colors, density, IosGlassChipDrawable.Style.FROSTED_PILL, 4f, 4f
+                    colors, density, IosGlassChipDrawable.Style.TRANSPARENT_IDLE, 4f, 4f
                 )
                 opalShortcut = button
             }

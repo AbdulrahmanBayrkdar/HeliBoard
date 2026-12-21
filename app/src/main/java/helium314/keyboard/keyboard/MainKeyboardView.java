@@ -607,18 +607,6 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
             return true;
         }
         tracker.processMotionEvent(event, mKeyDetector);
-        if (mIsOpal) {
-            // Use the tracker's actual key, so drag hysteresis and swipe typing stay unchanged.
-            final int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
-                updateOpalTouch(tracker.getKey(), event.getX(index), event.getY(index), event.getEventTime(), true);
-            } else if (action == MotionEvent.ACTION_MOVE) {
-                for (int i = 0; i < event.getPointerCount(); i++) {
-                    final PointerTracker pointer = PointerTracker.getPointerTracker(event.getPointerId(i));
-                    updateOpalTouch(pointer.getKey(), event.getX(i), event.getY(i), event.getEventTime(), false);
-                }
-            }
-        }
         return true;
     }
 

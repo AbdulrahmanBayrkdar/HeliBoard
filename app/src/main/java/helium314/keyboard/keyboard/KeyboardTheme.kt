@@ -180,13 +180,13 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                     val dark = themeName == THEME_OPAL_DARK
                     // Neutral layers let the app behind the IME supply the hue. The sheet also
                     // doubles as the opaque fallback if the compositor cannot blur the window.
-                    val key = if (dark) 0x70404040 else 0x78FFFFFF
+                    val key = if (dark) 0x48585858 else 0x58FFFFFF
                     DefaultColors(
                         themeStyle, hasBorders,
-                        accent = if (dark) 0xB85A5A5A.toInt() else 0xAB101010.toInt(),
-                        background = if (dark) 0xFF121212.toInt() else 0xFFE6E6E6.toInt(),
+                        accent = if (dark) 0xA85E5E5E.toInt() else 0xB8181818.toInt(),
+                        background = if (dark) 0xFF101010.toInt() else 0xFFE6E6E6.toInt(),
                         keyBackground = key,
-                        functionalKey = if (dark) 0x54000000 else 0x42FFFFFF,
+                        functionalKey = if (dark) 0x34404040 else 0x38FFFFFF,
                         spaceBar = key,
                         keyText = if (dark) Color.WHITE else 0xFF101010.toInt(),
                         keyHintText = if (dark) Color.WHITE else 0xFF141414.toInt(),
