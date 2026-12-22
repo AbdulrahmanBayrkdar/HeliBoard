@@ -32,6 +32,7 @@ public final class InputAttributes {
     final public String mTargetApplicationPackageName;
     final public boolean mInputTypeShouldAutoCorrect;
     final public boolean mIsPasswordField;
+    final public boolean mIsEmailField;
     final public boolean mShouldShowSuggestions;
     final public boolean mMayOverrideShowingSuggestions;
     final public boolean mApplicationSpecifiedCompletionOn;
@@ -74,6 +75,7 @@ public final class InputAttributes {
                         + " imeOptions=0x%08x", mInputType, editorInfo.imeOptions));
             }
             mShouldShowSuggestions = false;
+            mIsEmailField = false;
             mMayOverrideShowingSuggestions = false;
             mInputTypeShouldAutoCorrect = false;
             mApplicationSpecifiedCompletionOn = false;
@@ -86,6 +88,7 @@ public final class InputAttributes {
         }
 
         final int variation = mInputType & InputType.TYPE_MASK_VARIATION;
+        mIsEmailField = !mIsPasswordField && InputTypeUtils.isEmailVariation(variation);
         final boolean flagNoSuggestions = 0 != (mInputType & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         final boolean flagMultiLine = 0 != (mInputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         final boolean flagAutoCorrect = 0 != (mInputType & InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
@@ -93,7 +96,9 @@ public final class InputAttributes {
 
         // TODO: Have a helper method in InputTypeUtils
         // Make sure that passwords are not displayed in {@link SuggestionStripView}.
-        mShouldShowSuggestions = !mIsPasswordField && !flagNoSuggestions;
+        // Allow suggestions in email fields even if apps set TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        // (autocorrect stays disabled for email fields, while 1-tap email suggestions work).
+        mShouldShowSuggestions = !mIsPasswordField && (!flagNoSuggestions || mIsEmailField);
         mMayOverrideShowingSuggestions = !mIsPasswordField;
 
         mShouldInsertSpacesAutomatically = InputTypeUtils.isAutoSpaceFriendlyType(mInputType);

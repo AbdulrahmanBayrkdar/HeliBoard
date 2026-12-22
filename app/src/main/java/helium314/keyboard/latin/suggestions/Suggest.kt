@@ -23,6 +23,7 @@ import helium314.keyboard.latin.define.DebugFlags
 import helium314.keyboard.latin.define.DecoderSpecificConstants.SHOULD_AUTO_CORRECT_USING_NON_WHITE_LISTED_SUGGESTION
 import helium314.keyboard.latin.define.DecoderSpecificConstants.SHOULD_REMOVE_PREVIOUSLY_REJECTED_SUGGESTION
 import helium314.keyboard.latin.dictionary.Dictionary
+import helium314.keyboard.latin.dictionary.history.PersonalVocabularyStore
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
@@ -79,6 +80,19 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                       isCorrectionEnabled: Boolean, sequenceNumber: Int): SuggestedWords {
         val typedWordString = wordComposer.typedWord
         val resultsArePredictions = !wordComposer.isComposingWord
+        val sv = Settings.getValues()
+        val isEmailField = sv.mInputAttributes.mIsEmailField
+        val locale = mDictionaryFacilitator.currentLocale
+        val prevWord = if (ngramContext.isBeginningOfSentenceContext) ""
+            else ngramContext.getNthPrevWord(1)?.toString().orEmpty()
+        val beforeCursor = textAtCursor?.let {
+            it.text.subSequence(0, it.cursorPosition.coerceIn(0, it.text.length))
+        }
+        val emailToken = if (beforeCursor != null) {
+            PersonalVocabularyStore.extractEmailTokenBeforeCursor(beforeCursor)
+        } else {
+            typedWordString
+        }
         val suggestionResults = if (typedWordString.isEmpty())
                 getNextWordSuggestions(ngramContext, keyboard, inputStyleIfNotPrediction, settingsValuesForSuggestion)
             else mDictionaryFacilitator.getSuggestionResults(wordComposer.composedDataSnapshot, ngramContext, keyboard,
@@ -103,6 +117,18 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 }
             }
             suggestionsContainer.sortByDescending { it.score }
+        }
+
+        if (sv.mUsePersonalizedDicts) {
+            applyPersonalVocabularyAndEmails(
+                suggestionsContainer = suggestionsContainer,
+                locale = locale,
+                typedWord = typedWordString,
+                prevWord = prevWord,
+                emailToken = emailToken,
+                isEmailField = isEmailField,
+                isPrediction = resultsArePredictions,
+            )
         }
 
         capitalizeAndAddTrailingSingleQuotes(suggestionsContainer, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)
@@ -193,6 +219,24 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     ): Pair<Boolean, Boolean> {
         val consideredWord = typedWordString.dropLast(trailingSingleQuotesCount)
         val firstAndTypedEmptyInfos by lazy { getEmptyWordSuggestions() }
+
+        // Never auto-correct to an email address or to a personal completion on Space;
+        // users pick emails/personal completions deliberately with one tap.
+        if (firstSuggestionInContainer != null && (
+                firstSuggestionInContainer.sourceDict === PersonalVocabularyStore.DICTIONARY_PERSONAL_EMAIL
+                || firstSuggestionInContainer.sourceDict === PersonalVocabularyStore.DICTIONARY_PERSONAL_WORD
+                || firstSuggestionInContainer.word.contains('@')
+            )
+        ) {
+            return false to false
+        }
+        // Never auto-correct away from a word the user frequently types themselves.
+        if (consideredWord.length >= 2
+            && firstSuggestionInContainer?.word?.equals(consideredWord, ignoreCase = true) != true
+            && PersonalVocabularyStore.getPersonalWordCount(mDictionaryFacilitator.currentLocale, consideredWord) >= 2
+        ) {
+            return false to false
+        }
 
         val scoreLimit = Settings.getValues().mScoreLimitForAutocorrect
         // We allow auto-correction if whitelisting is not required or the word is whitelisted,
@@ -379,6 +423,134 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         }
     }
 
+    private fun applyPersonalVocabularyAndEmails(
+        suggestionsContainer: ArrayList<SuggestedWordInfo>,
+        locale: Locale,
+        typedWord: String,
+        prevWord: String,
+        emailToken: String,
+        isEmailField: Boolean,
+        isPrediction: Boolean,
+    ) {
+        val emailMatches = PersonalVocabularyStore.matchEmails(emailToken, isEmailField, limit = 3)
+        val isTypingEmail = isEmailField || emailToken.contains('@')
+
+        // 1. Boost existing dictionary candidates the user frequently types so personal vocabulary
+        //    decisively outranks random/obscure main-dictionary entries.
+        if (!isEmailField) {
+            val lowerTyped = typedWord.lowercase(locale)
+            for (i in suggestionsContainer.indices) {
+                val info = suggestionsContainer[i]
+                if (info.isEmoji) continue
+                val boost = PersonalVocabularyStore.getPersonalBoostScore(locale, info.word, prevWord, isPrediction)
+                if (boost <= 0) continue
+                val prefixBonus = if (!isPrediction && lowerTyped.isNotEmpty()
+                    && info.word.lowercase(locale).startsWith(lowerTyped)
+                ) (boost / 3) else 0
+                val boostedScore = (info.score.toLong() + boost + prefixBonus).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val updated = info.copy(score = boostedScore)
+                updated.wordToReplace = info.wordToReplace
+                suggestionsContainer[i] = updated
+            }
+        }
+
+        // 2. Inject personal word matches (crucial for Arabic without a bundled dictionary,
+        //    German compounds, names, slang, and newly typed frequent words).
+        if (!isTypingEmail) {
+            if (!isPrediction && typedWord.isNotEmpty()) {
+                val personalMatches = PersonalVocabularyStore.matchWords(locale, typedWord, prevWord, limit = 5)
+                for (match in personalMatches) {
+                    val baseScore = if (match.isExactPrefix) {
+                        if (match.count >= 2) 1_050_000 + (match.score * 260_000.0).toInt()
+                        else 760_000 + (match.score * 180_000.0).toInt()
+                    } else {
+                        620_000 + (match.score * 160_000.0).toInt()
+                    }.coerceAtMost(2_200_000)
+
+                    val existingIdx = suggestionsContainer.indexOfFirst { it.word.equals(match.word, ignoreCase = true) }
+                    if (existingIdx >= 0) {
+                        val existing = suggestionsContainer[existingIdx]
+                        if (baseScore > existing.score) {
+                            val updated = existing.copy(score = baseScore)
+                            updated.wordToReplace = existing.wordToReplace
+                            suggestionsContainer[existingIdx] = updated
+                        }
+                    } else {
+                        val kind = if (match.isExactPrefix) SuggestedWordInfo.KIND_COMPLETION else SuggestedWordInfo.KIND_CORRECTION
+                        suggestionsContainer.add(
+                            SuggestedWordInfo(
+                                word = match.word,
+                                prevWordsContext = prevWord,
+                                score = baseScore,
+                                kindAndFlags = kind,
+                                sourceDict = PersonalVocabularyStore.DICTIONARY_PERSONAL_WORD,
+                                indexOfTouchPointOfSecondWord = SuggestedWordInfo.NOT_AN_INDEX,
+                                autoCommitFirstWordConfidence = SuggestedWordInfo.NOT_A_CONFIDENCE,
+                            )
+                        )
+                    }
+                }
+            } else if (isPrediction) {
+                val nextWords = PersonalVocabularyStore.getNextWordPredictions(locale, prevWord, limit = 4)
+                for (match in nextWords) {
+                    val predScore = (240 + (match.score * 150.0).toInt()).coerceIn(240, 1_500)
+                    val existingIdx = suggestionsContainer.indexOfFirst { it.word.equals(match.word, ignoreCase = true) }
+                    if (existingIdx >= 0) {
+                        val existing = suggestionsContainer[existingIdx]
+                        if (predScore > existing.score) {
+                            val updated = existing.copy(score = predScore)
+                            updated.wordToReplace = existing.wordToReplace
+                            suggestionsContainer[existingIdx] = updated
+                        }
+                    } else {
+                        suggestionsContainer.add(
+                            SuggestedWordInfo(
+                                word = match.word,
+                                prevWordsContext = prevWord,
+                                score = predScore,
+                                kindAndFlags = SuggestedWordInfo.KIND_PREDICTION,
+                                sourceDict = PersonalVocabularyStore.DICTIONARY_PERSONAL_WORD,
+                                indexOfTouchPointOfSecondWord = SuggestedWordInfo.NOT_AN_INDEX,
+                                autoCommitFirstWordConfidence = SuggestedWordInfo.NOT_A_CONFIDENCE,
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Inject learned email addresses & smart @domain completions.
+        if (emailMatches.isNotEmpty()) {
+            if (isEmailField) {
+                // In email fields, clear unrelated dictionary words when we have matching emails
+                // so the user gets clean 1-tap email chips instead of random dictionary words.
+                suggestionsContainer.clear()
+            }
+            for ((idx, email) in emailMatches.withIndex()) {
+                val emailScore = when {
+                    isEmailField -> 2_900_000 - idx * 50_000 + (email.score * 10_000.0).toInt()
+                    emailToken.contains('@') -> 2_400_000 - idx * 50_000 + (email.score * 10_000.0).toInt()
+                    else -> 1_650_000 - idx * 40_000 + (email.score * 10_000.0).toInt()
+                }
+                val info = SuggestedWordInfo(
+                    word = email.word,
+                    prevWordsContext = "",
+                    score = emailScore,
+                    kindAndFlags = if (emailToken.isEmpty()) SuggestedWordInfo.KIND_PREDICTION else SuggestedWordInfo.KIND_COMPLETION,
+                    sourceDict = PersonalVocabularyStore.DICTIONARY_PERSONAL_EMAIL,
+                    indexOfTouchPointOfSecondWord = SuggestedWordInfo.NOT_AN_INDEX,
+                    autoCommitFirstWordConfidence = SuggestedWordInfo.NOT_A_CONFIDENCE,
+                )
+                if (emailToken.isNotEmpty()) {
+                    info.wordToReplace = emailToken
+                }
+                suggestionsContainer.add(info)
+            }
+        }
+
+        suggestionsContainer.sortByDescending { it.score }
+    }
+
     /** get suggestions based on the current ngram context, with an empty typed word (that's what next word suggestions do)  */
     private fun getNextWordSuggestions(ngramContext: NgramContext, keyboard: Keyboard, inputStyle: InputStyle,
                                        settingsValuesForSuggestion: SettingsValuesForSuggestion): SuggestionResults {
@@ -412,10 +584,14 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             if (capsMode != CapsMode.OFF || 0 != trailingSingleQuotesCount) {
                 for (i in 0 until suggestionsCount) {
                     val wordInfo = suggestions[i]
+                    if (wordInfo.sourceDict === PersonalVocabularyStore.DICTIONARY_PERSONAL_EMAIL || wordInfo.word.contains('@')) {
+                        continue
+                    }
                     val wordLocale = wordInfo.sourceDict.mLocale
                     val transformedWordInfo = capitalizeAndAddTrailingSingleQuotes(
                         wordInfo, wordLocale ?: defaultLocale, capsMode, trailingSingleQuotesCount
                     )
+                    transformedWordInfo.wordToReplace = wordInfo.wordToReplace
                     suggestions[i] = transformedWordInfo
                 }
             }

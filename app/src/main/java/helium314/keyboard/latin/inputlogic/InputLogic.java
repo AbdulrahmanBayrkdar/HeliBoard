@@ -39,6 +39,7 @@ import helium314.keyboard.latin.CapsMode;
 import helium314.keyboard.latin.InputStyle;
 import helium314.keyboard.latin.common.CoordinateUtils;
 import helium314.keyboard.latin.dictionary.Dictionary;
+import helium314.keyboard.latin.dictionary.history.PersonalVocabularyStore;
 import helium314.keyboard.latin.DictionaryFacilitator;
 import helium314.keyboard.latin.LastComposedWord;
 import helium314.keyboard.latin.LatinIME;
@@ -160,6 +161,7 @@ public final class InputLogic {
      * @param settingsValues the current settings values
      */
     public void startInput(String combiningSpec, SettingsValues settingsValues) {
+        capturePendingWordAndEmailForPersonalVocabulary(settingsValues);
         mConnection.onStartInput();
         if (!mWordComposer.getTypedWord().isEmpty()) {
             // For messaging apps that offer send button, the IME does not get the opportunity
@@ -214,13 +216,44 @@ public final class InputLogic {
      * Clean up the input logic after input is finished.
      */
     public void finishInput() {
+        final SettingsValues settingsValues = Settings.getValues();
+        capturePendingWordAndEmailForPersonalVocabulary(settingsValues);
         if (mWordComposer.isComposingWord()) {
             mConnection.finishComposingText();
             StatsUtils.onWordCommitUserTyped(mWordComposer.getTypedWord(), mWordComposer.isBatchMode());
         }
+        PersonalVocabularyStore.flushAsync();
         resetComposingState(true);
         mInputLogicHandler.reset();
         mSpaceState = SpaceState.NONE;
+    }
+
+    private void capturePendingWordAndEmailForPersonalVocabulary(final SettingsValues settingsValues) {
+        if (settingsValues == null || !settingsValues.mUsePersonalizedDicts
+                || settingsValues.mIncognitoModeEnabled
+                || settingsValues.mInputAttributes.mIsPasswordField
+                || settingsValues.mInputAttributes.mNoLearning
+                || mConnection.hasSlowInputConnection()) {
+            return;
+        }
+        // Learn any completed email address right before the cursor (e.g., user typed their email
+        // into a login/signup field and tapped "Next"/"Login" without typing a trailing space).
+        final CharSequence beforeCursor = mConnection.getTextBeforeCursor(96, 0);
+        final boolean recordedEmail = PersonalVocabularyStore.recordEmailFromTextBeforeCursor(beforeCursor);
+        if (!recordedEmail && mWordComposer.isComposingWord()) {
+            final String pendingWord = mWordComposer.getTypedWord();
+            if (!TextUtils.isEmpty(pendingWord) && !pendingWord.contains("@")) {
+                final String cleaned = StringUtilsKt.stripTrailingSeparatorsAndConnectors(
+                        pendingWord, settingsValues.mSpacingAndPunctuations);
+                final NgramContext ngramContext = mConnection.getNgramContextFromNthPreviousWord(
+                        settingsValues.mSpacingAndPunctuations, 2);
+                final String prevWord = ngramContext.isBeginningOfSentenceContext()
+                        ? "" : (ngramContext.getNthPrevWord(1) != null ? ngramContext.getNthPrevWord(1).toString() : "");
+                final boolean wasAutoCap = mWordComposer.wasAutoCapitalized() && !mWordComposer.isMostlyCaps();
+                PersonalVocabularyStore.recordWord(
+                        mDictionaryFacilitator.getCurrentLocale(), cleaned, prevWord, wasAutoCap);
+            }
+        }
     }
 
     /**
@@ -317,6 +350,8 @@ public final class InputLogic {
                 // In the batch input mode, a manually picked suggested word should just replace
                 // the current batch input text and there is no need for a phantom space.
                 && !mWordComposer.isBatchMode()
+                // Do not prepend a space when replacing an existing token (e.g., email prefix)
+                && suggestionInfo.getWordToReplace() == null
                 // when a commit was reverted and user chose a different suggestion, we don't want
                 // to insert a space before the picked word
                 && !mJustRevertedACommit) {
@@ -351,8 +386,16 @@ public final class InputLogic {
             RecentEmojis.add(suggestion);
         }
 
+        final boolean isEmailPick = suggestionInfo.getSourceDict() == PersonalVocabularyStore.DICTIONARY_PERSONAL_EMAIL
+                || PersonalVocabularyStore.isValidEmail(suggestion);
+        if (isEmailPick && settingsValues.mUsePersonalizedDicts
+                && !settingsValues.mIncognitoModeEnabled
+                && !settingsValues.mInputAttributes.mIsPasswordField) {
+            PersonalVocabularyStore.recordEmail(suggestion);
+        }
+
         // Space state must be updated before calling updateShiftState
-        if (settingsValues.mAutospaceAfterSuggestion)
+        if (settingsValues.mAutospaceAfterSuggestion && !(isEmailPick && settingsValues.mInputAttributes.mIsEmailField))
             mSpaceState = SpaceState.PHANTOM;
         inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
         setInlineEmojiSearchAction(false);
@@ -1154,6 +1197,14 @@ public final class InputLogic {
                 commitTyped(settingsValues, StringUtils.newSingleCodePointString(codePoint));
             }
         }
+        // Learn completed email addresses separated by whitespace/punctuation (e.g., after ".gmx ")
+        if (settingsValues.mUsePersonalizedDicts && !settingsValues.mIncognitoModeEnabled
+                && !settingsValues.mInputAttributes.mIsPasswordField
+                && !settingsValues.mInputAttributes.mNoLearning
+                && !mConnection.hasSlowInputConnection()
+                && (Character.isWhitespace(codePoint) || codePoint == ',' || codePoint == ';' || codePoint == Constants.CODE_ENTER)) {
+            PersonalVocabularyStore.recordEmailFromTextBeforeCursor(mConnection.getTextBeforeCursor(96, 0));
+        }
 
         final boolean swapWeakSpace = tryStripSpaceAndReturnWhetherShouldSwapInstead(event, inputTransaction);
 
@@ -1463,6 +1514,7 @@ public final class InputLogic {
     }
 
     void unlearnWord(String word, SettingsValues settingsValues, DictionaryFacilitator.UnlearnEvent event) {
+        PersonalVocabularyStore.unlearnRecentWord(mDictionaryFacilitator.getCurrentLocale(), word);
         NgramContext ngramContext = mConnection.getNgramContextFromNthPreviousWord(settingsValues.mSpacingAndPunctuations, 2);
         long timeStampInSeconds = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis());
         mDictionaryFacilitator.unlearnFromUserHistory(word, ngramContext, timeStampInSeconds, event);
@@ -1660,7 +1712,8 @@ public final class InputLogic {
         // For addition to user history we want suggestions (even if just for autocorrect) or a gestured word.
         // That's to avoid unintended additions in some sensitive fields, or fields that
         // expect to receive non-words.
-        if ((!settingsValues.needsToLookupSuggestions() && !mWordComposer.isBatchMode()) || TextUtils.isEmpty(suggestion))
+        if ((!settingsValues.needsToLookupSuggestions() && !mWordComposer.isBatchMode()
+                && !settingsValues.mInputAttributes.mIsEmailField) || TextUtils.isEmpty(suggestion))
             return;
         boolean wasAutoCapitalized = mWordComposer.wasAutoCapitalized() && !mWordComposer.isMostlyCaps();
         String word = StringUtilsKt.stripTrailingSeparatorsAndConnectors(suggestion, settingsValues.mSpacingAndPunctuations);
@@ -1677,6 +1730,14 @@ public final class InputLogic {
             // but we still want to adjust confidences for multilingual typing
             mDictionaryFacilitator.adjustConfidences(word, wasAutoCapitalized);
             return;
+        }
+        if (settingsValues.mUsePersonalizedDicts && !settingsValues.mInputAttributes.mIsPasswordField) {
+            final String prevWord = ngramContext.isBeginningOfSentenceContext()
+                    ? "" : (ngramContext.getNthPrevWord(1) != null ? ngramContext.getNthPrevWord(1).toString() : "");
+            if (!PersonalVocabularyStore.recordEmailFromTextBeforeCursor(mConnection.getTextBeforeCursor(96, 0))) {
+                PersonalVocabularyStore.recordWord(
+                        mDictionaryFacilitator.getCurrentLocale(), word, prevWord, wasAutoCapitalized);
+            }
         }
         final int timeStampInSeconds = (int)TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis());
         mDictionaryFacilitator.addToUserHistory(word, wasAutoCapitalized, ngramContext,
@@ -1721,7 +1782,8 @@ public final class InputLogic {
             return;
         }
 
-        if (!mWordComposer.isComposingWord() && !settingsValues.mBigramPredictionEnabled) {
+        if (!mWordComposer.isComposingWord() && !settingsValues.mBigramPredictionEnabled
+                && !settingsValues.mInputAttributes.mIsEmailField) {
             mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
             return;
         }
@@ -2066,6 +2128,7 @@ public final class InputLogic {
      * @param actionId the action to perform
      */
     private void performEditorAction(final int actionId) {
+        capturePendingWordAndEmailForPersonalVocabulary(Settings.getValues());
         mConnection.performEditorAction(actionId);
     }
 
@@ -2505,12 +2568,20 @@ public final class InputLogic {
             return;
         }
         final SettingsValues settingsValues = Settings.getValues();
+        TextAtCursor resolvedTextAtCursor = textAtCursor;
+        if (resolvedTextAtCursor == null && settingsValues.mUsePersonalizedDicts
+                && !mConnection.hasSlowInputConnection()
+                && (settingsValues.mInputAttributes.mIsEmailField
+                    || PersonalVocabularyStore.hasSavedEmails()
+                    || mWordComposer.getTypedWord().contains("@"))) {
+            resolvedTextAtCursor = mConnection.getTextAtCursor();
+        }
         mWordComposer.adviseCapitalizedModeBeforeFetchingSuggestions(
                 getActualCapsMode(settingsValues, KeyboardSwitcher.getInstance().getKeyboardCapsMode()));
         try {
             SuggestedWords suggestedWords = mSuggest.getSuggestedWords(
                     mWordComposer.copy(),
-                    textAtCursor,
+                    resolvedTextAtCursor,
                     getNgramContextFromNthPreviousWordForSuggestion(
                         settingsValues.mSpacingAndPunctuations,
                         // Get the word on which we should search the bigrams. If we are composing

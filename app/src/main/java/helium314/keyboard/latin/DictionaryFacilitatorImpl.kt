@@ -26,6 +26,7 @@ import helium314.keyboard.latin.dictionary.DictionaryStats
 import helium314.keyboard.latin.dictionary.ExpandableBinaryDictionary
 import helium314.keyboard.latin.dictionary.UserBinaryDictionary
 import helium314.keyboard.latin.permissions.PermissionsUtil
+import helium314.keyboard.latin.dictionary.history.PersonalVocabularyStore
 import helium314.keyboard.latin.dictionary.history.UserHistoryDictionary
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
@@ -78,7 +79,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
      * todo: ideally the native library would allow reverting recent additions
      */
     private val wordsWaitingForHistory = hashMapOf<String, Job>()
-    private val unlearnDuration = 25.seconds
+    private val unlearnDuration = 2.seconds
 
     private val scope = CoroutineScope(Dispatchers.Default)
 
@@ -91,6 +92,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     }
 
     override fun onFinishInput() {
+        PersonalVocabularyStore.flushAsync()
         for (dictGroup in dictionaryGroups) {
             DictionaryFacilitator.ALL_DICTIONARY_TYPES.forEach { dictGroup.getDict(it)?.onFinishInput() }
         }
@@ -365,7 +367,13 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                 if (wordInHistory && !decapitalizedInHistory) return word
                 else if (!wordInHistory && decapitalizedInHistory) return decapitalizedWord
             }
-            return null // can't determine reliably enough, better add nothing (wasAutoCapitalizedOrIsBeginningOfSentence is unusual anyway)
+            // Don't drop unknown start-of-sentence words (names, German compounds, Arabic words
+            // without a bundled dictionary): keep lowercase if only leading-capitalized, else keep as typed.
+            return if (!word.drop(1).any { Character.isUpperCase(it) } && dictionaryGroup.locale.language != "de") {
+                decapitalizedWord
+            } else {
+                word
+            }
         } else {
             val lowerCasedWord = word.lowercase(dictionaryGroup.locale)
             if (lowerCasedWord == word) return word
@@ -595,12 +603,14 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     private fun isBlacklisted(word: String): Boolean = dictionaryGroups.any { it.isBlacklisted(word) }
 
     override fun removeWord(word: String) {
+        PersonalVocabularyStore.removeWordOrEmail(word)
         for (dictionaryGroup in dictionaryGroups) {
             dictionaryGroup.removeWord(word)
         }
     }
 
     override fun clearUserHistoryDictionary(context: Context) {
+        PersonalVocabularyStore.clearAll()
         for (dictionaryGroup in dictionaryGroups) {
             dictionaryGroup.getSubDict(Dictionary.TYPE_USER_HISTORY)?.clear()
         }

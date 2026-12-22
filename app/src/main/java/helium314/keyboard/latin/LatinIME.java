@@ -55,6 +55,7 @@ import helium314.keyboard.latin.common.ColorType;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.common.InputPointers;
 import helium314.keyboard.latin.define.DebugFlags;
+import helium314.keyboard.latin.dictionary.history.PersonalVocabularyStore;
 import helium314.keyboard.latin.dictionary.history.UserHistoryDictUtils;
 import helium314.keyboard.latin.inputlogic.InputLogic;
 import helium314.keyboard.latin.settings.Settings;
@@ -507,6 +508,7 @@ public class LatinIME extends InputMethodService implements
         mRichImm = RichInputMethodManager.getInstance();
         AudioAndHapticFeedbackManager.init(this);
         AccessibilityUtils.init(this);
+        PersonalVocabularyStore.init(this);
         mStatsUtilsManager.onCreate(this, mDictionaryFacilitator);
         mDisplayContext = KtxKt.getDisplayContext(this);
         KeyboardSwitcher.init(this);
@@ -929,7 +931,16 @@ public class LatinIME extends InputMethodService implements
         if (!mHandler.hasPendingResumeSuggestions()) {
             mHandler.cancelUpdateSuggestionStrip();
             setNeutralSuggestionStrip();
-            if (hasSuggestionStripView() && currentSettingsValues.mAutoShowToolbar && !tryShowClipboardSuggestion()) {
+            final boolean showEmailShortcuts = currentSettingsValues.mInputAttributes.mIsEmailField
+                    && currentSettingsValues.mSuggestionsEnabled
+                    && currentSettingsValues.mUsePersonalizedDicts
+                    && PersonalVocabularyStore.hasSavedEmails();
+            if (showEmailShortcuts) {
+                mHandler.postUpdateSuggestionStrip(InputStyle.NONE);
+                if (hasSuggestionStripView() && currentSettingsValues.mAutoHideToolbar) {
+                    mSuggestionStripView.setToolbarVisibility(false);
+                }
+            } else if (hasSuggestionStripView() && currentSettingsValues.mAutoShowToolbar && !tryShowClipboardSuggestion()) {
                 mSuggestionStripView.setToolbarVisibility(true);
             }
         }
