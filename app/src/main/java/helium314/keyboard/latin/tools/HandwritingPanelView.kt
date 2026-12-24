@@ -28,6 +28,7 @@ import com.google.mlkit.vision.digitalink.DigitalInkRecognitionModelIdentifier
 import com.google.mlkit.vision.digitalink.DigitalInkRecognizer
 import com.google.mlkit.vision.digitalink.DigitalInkRecognizerOptions
 import com.google.mlkit.vision.digitalink.Ink
+import helium314.keyboard.keyboard.KeyboardTheme
 import helium314.keyboard.keyboard.KeyboardTypeface
 import helium314.keyboard.keyboard.internal.IosGlassAnimations
 import helium314.keyboard.keyboard.internal.IosGlassFactory
@@ -63,10 +64,17 @@ class HandwritingPanelView(
     }.takeIf { it >= 0 } ?: 0
 
     private val density = resources.displayMetrics.density
+    private val isOpal = colors.themeStyle == KeyboardTheme.STYLE_OPAL
     private val isDark = IosGlassFactory.isDarkGlassSurface(colors)
     private val textPrimary = colors.get(ColorType.KEY_TEXT)
     private val textSecondary = ColorUtils.setAlphaComponent(textPrimary, 0xA8)
     private val accentColor = colors.get(ColorType.ACTION_KEY_BACKGROUND)
+    private val uiAccentFill = when {
+        isOpal && isDark -> 0xE6FFFFFF.toInt()
+        isOpal -> 0xE6141414.toInt()
+        else -> ColorUtils.setAlphaComponent(accentColor, 0xE6)
+    }
+    private val uiAccentOnFill = if (isOpal && isDark) 0xFF101010.toInt() else Color.WHITE
 
     private val handler = Handler(Looper.getMainLooper())
     private val candidateRow: LinearLayout
@@ -130,7 +138,7 @@ class HandwritingPanelView(
             background = GradientDrawable().apply {
                 cornerRadius = 14f * density
                 setColor(if (isDark) 0x20FFFFFF else 0xA8FFFFFF.toInt())
-                setStroke(max(1, (0.6f * density).roundToInt()), if (isDark) 0x1EFFFFFF else 0x18000000)
+                if (!isOpal) setStroke(max(1, (0.6f * density).roundToInt()), if (isDark) 0x1EFFFFFF else 0x18000000)
             }
         }
 
@@ -222,7 +230,7 @@ class HandwritingPanelView(
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = KeyboardTypeface.resolveForIosGlass(label, true)
-            setTextColor(if (isAccent) Color.WHITE else textPrimary)
+            setTextColor(if (isAccent) uiAccentOnFill else textPrimary)
             val hPad = (12f * density).roundToInt()
             setPadding(hPad, 0, hPad, 0)
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, (34f * density).roundToInt())
@@ -230,12 +238,12 @@ class HandwritingPanelView(
                 cornerRadius = 10f * density
                 setColor(
                     when {
-                        isAccent -> ColorUtils.setAlphaComponent(accentColor, 0xE6)
+                        isAccent -> uiAccentFill
                         isDark -> 0x30FFFFFF
                         else -> 0xD8FFFFFF.toInt()
                     }
                 )
-                setStroke(max(1, (0.55f * density).roundToInt()), if (isDark) 0x1AFFFFFF else 0x14000000)
+                if (!isOpal) setStroke(max(1, (0.55f * density).roundToInt()), if (isDark) 0x1AFFFFFF else 0x14000000)
             }
             IosGlassAnimations.attachFluidTouchSpring(this)
             setOnClickListener { onClick() }

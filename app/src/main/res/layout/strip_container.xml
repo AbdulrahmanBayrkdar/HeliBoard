@@ -23,11 +23,13 @@
         android:orientation="horizontal"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:visibility="gone"
         style="?attr/suggestionStripViewStyle" />
     <HorizontalScrollView
         android:id="@+id/clipboard_strip_scroll_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:visibility="gone"
         style="?attr/suggestionStripViewStyle"
         android:scrollbarThumbHorizontal="@color/toolbar_scrollbar" >
         <LinearLayout

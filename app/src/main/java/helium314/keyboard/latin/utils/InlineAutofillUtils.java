@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.AttributeSet;
 import android.util.Size;
+import android.view.Gravity;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -42,6 +43,7 @@ import androidx.autofill.inline.v1.InlineSuggestionUi.Style;
 import java.util.ArrayList;
 import java.util.List;
 
+import helium314.keyboard.keyboard.KeyboardTheme;
 import helium314.keyboard.latin.R;
 import helium314.keyboard.latin.common.ColorType;
 import helium314.keyboard.latin.common.Colors;
@@ -85,9 +87,18 @@ public class InlineAutofillUtils {
         stylesBuilder.addStyle(style);
         Bundle stylesBundle = stylesBuilder.build();
 
-        final int height = context.getResources().getDimensionPixelSize(R.dimen.config_suggestions_strip_height);
-        final Size min = new Size(100, height);
-        final Size max = new Size(740, height);
+        final float density = context.getResources().getDisplayMetrics().density;
+        final int stripHeight = context.getResources().getDimensionPixelSize(R.dimen.config_suggestions_strip_height);
+        // Leave vertical breathing room for glass/Opal strip padding and pill capsule inset
+        // so Bitwarden / password-manager inline chips never clip at the top or bottom.
+        final int verticalInset = KeyboardTheme.isGlassStyle(colors.getThemeStyle())
+                ? Math.round(12f * density)
+                : Math.round(4f * density);
+        final int chipHeight = Math.max(Math.round(24f * density), stripHeight - verticalInset);
+        final int minWidth = Math.max(100, Math.round(44f * density));
+        final int maxWidth = Math.max(740, Math.round(260f * density));
+        final Size min = new Size(minWidth, chipHeight);
+        final Size max = new Size(maxWidth, chipHeight);
 
         // Three InlinePresentationSpec are required for some password managers
         final ArrayList<InlinePresentationSpec> presentationSpecs = new ArrayList<>();
@@ -102,22 +113,43 @@ public class InlineAutofillUtils {
 
     public static InlineContentClipView createView(final List<InlineSuggestion> inlineSuggestions,
                                                    final Context context) {
+        final float density = context.getResources().getDisplayMetrics().density;
+        final int chipSpacing = Math.round(4f * density);
         LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.HORIZONTAL);
+        container.setGravity(Gravity.CENTER_VERTICAL);
         for (InlineSuggestion inlineSuggestion : inlineSuggestions) {
             inlineSuggestion.inflate(context, new Size(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT), context.getMainExecutor(), (view) -> {
-                if (view != null)
-                    container.addView(view);
+                if (view != null) {
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.gravity = Gravity.CENTER_VERTICAL;
+                    if (container.getChildCount() > 0) {
+                        lp.setMarginStart(chipSpacing);
+                    }
+                    container.addView(view, lp);
+                }
             });
         }
 
         HorizontalScrollView inlineSuggestionView = new HorizontalScrollView(context);
         inlineSuggestionView.setHorizontalScrollBarEnabled(false);
         inlineSuggestionView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        inlineSuggestionView.addView(container);
+        inlineSuggestionView.addView(container, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER_VERTICAL));
 
         InlineContentClipView scrollableSuggestionsClip = new InlineContentClipView(context);
-        scrollableSuggestionsClip.addView(inlineSuggestionView);
+        scrollableSuggestionsClip.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        scrollableSuggestionsClip.addView(inlineSuggestionView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER_VERTICAL));
         return scrollableSuggestionsClip;
     }
 
@@ -158,8 +190,10 @@ public class InlineAutofillUtils {
             getViewTreeObserver().removeOnDrawListener(mOnDrawListener);
         }
         private void clipDescendantInlineContentViews() {
-            mParentBounds.right = getWidth();
-            mParentBounds.bottom = getHeight();
+            final int w = getWidth();
+            final int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            mParentBounds.set(0, 0, w, h);
             clipDescendantInlineContentViews(this);
         }
         private void clipDescendantInlineContentViews(@Nullable View root) {

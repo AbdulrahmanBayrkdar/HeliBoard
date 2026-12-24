@@ -16,6 +16,7 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.define.DebugFlags
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.setFloatingSize
@@ -44,11 +45,17 @@ object FloatingKeyboardUtils {
         if (DebugFlags.DEBUG_ENABLED)
             Log.d(TAG, "place floating view at $x, $y, width ${Settings.getValues().mFloatingWidth}, height $actualFloatingHeight")
         ViewLayoutUtils.placeViewAt(view, x, y, Settings.getValues().mFloatingWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
-        if (view.findViewById<View>(R.id.float_handle_container)?.isVisible == true)
+        val handleContainer = view.findViewById<View>(R.id.float_handle_container)
+        val dragHandle = view.findViewById<ImageView>(R.id.drag_handle)
+        val resizeHandle = view.findViewById<ImageView>(R.id.resize_handle)
+        val colors = Settings.getValues().mColors
+        dragHandle?.let { colors.setColor(it, ColorType.ONE_HANDED_MODE_BUTTON) }
+        resizeHandle?.let { colors.setColor(it, ColorType.ONE_HANDED_MODE_BUTTON) }
+        if (handleContainer?.isVisible == true)
             return
-        view.findViewById<View>(R.id.float_handle_container)?.isVisible = true
-        view.findViewById<ImageView>(R.id.drag_handle)?.setDragListener(view)
-        view.findViewById<ImageView>(R.id.resize_handle)?.setResizeListener(lp)
+        handleContainer?.isVisible = true
+        dragHandle?.setDragListener(view)
+        resizeHandle?.setResizeListener(lp)
     }
 
     @JvmStatic
@@ -114,8 +121,10 @@ object FloatingKeyboardUtils {
                     val sv = Settings.getValues()
                     val availableWidth = windowFrame.right - windowFrame.left
                     val availableHeight = windowFrame.bottom - windowFrame.top
-                    positionX = (positionX + dx).coerceIn(0f, (availableWidth - sv.mFloatingWidth).toFloat())
-                    positionY = (positionY + dy).coerceIn(0f, availableHeight - extraHeight - actualFloatingHeight)
+                    val maxDragX = (availableWidth - sv.mFloatingWidth).coerceAtLeast(0).toFloat()
+                    val maxDragY = (availableHeight - extraHeight - actualFloatingHeight).coerceAtLeast(0f)
+                    positionX = (positionX + dx).coerceIn(0f, maxDragX)
+                    positionY = (positionY + dy).coerceIn(0f, maxDragY)
                     lp.leftMargin = positionX.toInt()
                     lp.topMargin = positionY.toInt()
                     savePosition(context, lp.leftMargin, lp.topMargin)
@@ -154,11 +163,11 @@ object FloatingKeyboardUtils {
                     val minHeight = (minWidth * 0.75).toInt()
                     // avoid setting window outside windowFrame, view behaves strange otherwise
                     val newWidth = (Settings.getValues().mFloatingWidth + dx / scale).toInt()
-                        .coerceIn(minWidth, maxWidth)
-                        .coerceAtMost(availableWidth - lp.leftMargin)
+                        .coerceIn(minWidth, maxWidth.coerceAtLeast(minWidth))
+                        .coerceAtMost((availableWidth - lp.leftMargin).coerceAtLeast(minWidth))
                     val newHeight = (actualFloatingHeight + dy / scale).toInt()
-                        .coerceIn(minHeight, maxHeight)
-                        .coerceAtMost(availableHeight - extraHeight.toInt() - lp.topMargin)
+                        .coerceIn(minHeight, maxHeight.coerceAtLeast(minHeight))
+                        .coerceAtMost((availableHeight - extraHeight.toInt() - lp.topMargin).coerceAtLeast(minHeight))
                     setFloatingSize(context, newWidth, newHeight)
                     KeyboardSwitcher.getInstance().reloadKeyboard()
                     // updating window is done in updateFloating, called by reloadKeyboard

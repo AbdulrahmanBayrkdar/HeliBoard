@@ -172,7 +172,7 @@ public final class EmojiPalettesView extends LinearLayout
             final int offset = recyclerView.computeVerticalScrollOffset();
             final int extent = recyclerView.computeVerticalScrollExtent();
             final int range = recyclerView.computeVerticalScrollRange();
-            final float percentage = offset / (float) (range - extent);
+            final float percentage = (range > extent) ? (offset / (float) (range - extent)) : 0.0f;
 
             final int currentCategorySize = mEmojiCategory.getCurrentCategoryPageCount();
             final int a = (int) (percentage * currentCategorySize);

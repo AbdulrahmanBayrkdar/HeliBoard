@@ -34,7 +34,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -75,6 +75,7 @@ class IosGlassToolsOverlay(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var activeJob: Job? = null
+    private var lastTargetHeightPx: Int = 0
     var currentPanel: ToolPanelType? = null
         private set
 
@@ -85,15 +86,31 @@ class IosGlassToolsOverlay(
     private val textPrimary: Int get() = colors.get(ColorType.KEY_TEXT)
     private val textSecondary: Int get() = ColorUtils.setAlphaComponent(textPrimary, 0xA8)
     private val accentColor: Int get() = colors.get(ColorType.ACTION_KEY_BACKGROUND)
+    // Opal Dark uses a low-opacity neutral accent on keycaps; use crisp high-contrast fills/foregrounds in tool panels.
+    private val uiAccentFill: Int
+        get() = when {
+            isOpal && isDark -> 0xE6FFFFFF.toInt()
+            isOpal -> 0xE6141414.toInt()
+            else -> ColorUtils.setAlphaComponent(accentColor, 0xE6)
+        }
+    private val uiAccentOnFill: Int
+        get() = if (isOpal && isDark) 0xFF101010.toInt() else Color.WHITE
+    private val uiAccentForeground: Int
+        get() = if (isOpal) textPrimary else accentColor
 
     fun showPanel(panel: ToolPanelType, targetHeightPx: Int) {
         activeJob?.cancel()
         currentPanel = panel
+        val resolvedHeight = targetHeightPx.takeIf { it > 0 }
+            ?: lastTargetHeightPx.takeIf { it > 0 }
+            ?: layoutParams?.height?.takeIf { it > 0 }
+            ?: (260f * density).roundToInt()
+        lastTargetHeightPx = resolvedHeight
         removeAllViews()
 
-        val lp = layoutParams ?: LayoutParams(LayoutParams.MATCH_PARENT, targetHeightPx)
+        val lp = layoutParams ?: LayoutParams(LayoutParams.MATCH_PARENT, resolvedHeight)
         lp.width = LayoutParams.MATCH_PARENT
-        lp.height = targetHeightPx
+        lp.height = resolvedHeight
         layoutParams = lp
 
         val content: View = when (panel) {
@@ -127,7 +144,9 @@ class IosGlassToolsOverlay(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         activeJob?.cancel()
-        scope.cancel()
+        // Cancel in-flight children only — never cancel the scope itself because
+        // KeyboardSwitcher reuses this overlay view across window detach/reattach cycles.
+        scope.coroutineContext.cancelChildren()
     }
 
     // -------------------------------------------------------------------------
@@ -159,7 +178,7 @@ class IosGlassToolsOverlay(
                 label = "Handschrift",
                 active = false,
             ) {
-                showPanel(ToolPanelType.HANDWRITING, layoutParams.height)
+                showPanel(ToolPanelType.HANDWRITING, lastTargetHeightPx)
             }
         )
         centerWrap.addView(
@@ -178,7 +197,7 @@ class IosGlassToolsOverlay(
                 label = "Modus",
                 active = sv.mIsFloatingKeyboard || sv.mIsSplitKeyboardEnabled,
             ) {
-                showPanel(ToolPanelType.MODE, layoutParams.height)
+                showPanel(ToolPanelType.MODE, lastTargetHeightPx)
             }
         )
 
@@ -197,7 +216,7 @@ class IosGlassToolsOverlay(
         }
 
         root.addView(buildHeader("Modus", R.drawable.ic_toolbar_keyboard_mode, onBack = {
-            showPanel(ToolPanelType.MORE_TOOLS, layoutParams.height)
+            showPanel(ToolPanelType.MORE_TOOLS, lastTargetHeightPx)
         }))
 
         val sv = Settings.getValues()
@@ -817,7 +836,7 @@ class IosGlassToolsOverlay(
                     setOnLongClickListener {
                         AiSettings.setDefaultPassManager(context, mgr.id)
                         callbacks.showToast("${mgr.title} als Schnellstart gesetzt")
-                        showPanel(ToolPanelType.PASS_HUB, layoutParams.height)
+                        showPanel(ToolPanelType.PASS_HUB, lastTargetHeightPx)
                         true
                     }
                 }
@@ -825,7 +844,7 @@ class IosGlassToolsOverlay(
                     text = if (isFav) "${mgr.title} ★" else mgr.title
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     typeface = KeyboardTypeface.resolveForIosGlass(mgr.title, true)
-                    setTextColor(if (mgr.isInstalled && isFav) accentColor else textPrimary)
+                    setTextColor(if (mgr.isInstalled && isFav) uiAccentForeground else textPrimary)
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                 }
@@ -942,7 +961,7 @@ class IosGlassToolsOverlay(
                 shape = GradientDrawable.OVAL
                 setColor(
                     when {
-                        active -> ColorUtils.setAlphaComponent(accentColor, 0xE6)
+                        active -> uiAccentFill
                         isDark -> 0x2EFFFFFF
                         else -> 0xD8FFFFFF.toInt()
                     }
@@ -954,7 +973,7 @@ class IosGlassToolsOverlay(
             val iconSize = (26f * density).roundToInt()
             layoutParams = LayoutParams(iconSize, iconSize, Gravity.CENTER)
             setImageDrawable(ContextCompat.getDrawable(context, iconRes)?.mutate()?.apply {
-                setTint(if (active) Color.WHITE else textPrimary)
+                setTint(if (active) uiAccentOnFill else textPrimary)
             })
         }
         circle.addView(iv)
@@ -964,8 +983,8 @@ class IosGlassToolsOverlay(
             text = label
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = KeyboardTypeface.resolveForIosGlass(label, false)
-            setTextColor(if (active) accentColor else textPrimary)
+            typeface = KeyboardTypeface.resolveForIosGlass(label, active)
+            setTextColor(if (active) uiAccentForeground else textPrimary)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -983,7 +1002,7 @@ class IosGlassToolsOverlay(
         selected: Boolean,
         onClick: () -> Unit,
     ): LinearLayout {
-        val tint = if (selected) accentColor else textPrimary
+        val tint = if (selected) uiAccentForeground else textPrimary
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -1038,12 +1057,12 @@ class IosGlassToolsOverlay(
     }
 
     private fun styleChip(tv: TextView, accent: Boolean) {
-        tv.setTextColor(if (accent) Color.WHITE else textPrimary)
+        tv.setTextColor(if (accent) uiAccentOnFill else textPrimary)
         tv.background = GradientDrawable().apply {
             cornerRadius = 10f * density
             setColor(
                 when {
-                    accent -> ColorUtils.setAlphaComponent(accentColor, 0xE6)
+                    accent -> uiAccentFill
                     isDark -> 0x2EFFFFFF
                     else -> 0xD8FFFFFF.toInt()
                 }
@@ -1057,6 +1076,8 @@ class IosGlassToolsOverlay(
             cornerRadius = cornerRadiusDp * density
             setColor(
                 when {
+                    highlighted && isOpal && isDark -> 0x38FFFFFF
+                    highlighted && isOpal -> 0xCCFFFFFF.toInt()
                     highlighted && isDark -> ColorUtils.setAlphaComponent(accentColor, 0x26)
                     highlighted -> ColorUtils.setAlphaComponent(accentColor, 0x1A)
                     isDark -> 0x20FFFFFF
@@ -1066,6 +1087,8 @@ class IosGlassToolsOverlay(
             if (highlighted || !isOpal) setStroke(
                 max(1, ((if (highlighted) 1.0f else 0.6f) * density).roundToInt()),
                 when {
+                    highlighted && isOpal && isDark -> 0x70FFFFFF
+                    highlighted && isOpal -> 0x52000000
                     highlighted -> ColorUtils.setAlphaComponent(accentColor, 0x99)
                     isDark -> 0x1CFFFFFF
                     else -> 0x16000000

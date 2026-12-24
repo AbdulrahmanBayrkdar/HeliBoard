@@ -292,7 +292,10 @@ class DynamicColors(context: Context, override val themeStyle: String, override 
     override fun get(color: ColorType): Int = when (color) {
         TOOL_BAR_KEY_ENABLED_BACKGROUND, EMOJI_CATEGORY_SELECTED, ACTION_KEY_BACKGROUND, CLIPBOARD_PIN -> accent
         SHIFT_KEY_ICON -> if (accentShiftedIcon) accent else keyText
-        AUTOFILL_BACKGROUND_CHIP, POPUP_KEYS_BACKGROUND, MORE_SUGGESTIONS_BACKGROUND, KEY_PREVIEW_BACKGROUND -> adjustedBackground
+        AUTOFILL_BACKGROUND_CHIP -> if (isGlassStyle(themeStyle)) {
+            if (isNight) 0xE630333B.toInt() else 0xF2FFFFFF.toInt()
+        } else adjustedBackground
+        POPUP_KEYS_BACKGROUND, MORE_SUGGESTIONS_BACKGROUND, KEY_PREVIEW_BACKGROUND -> adjustedBackground
         GESTURE_PREVIEW -> if (isGlassStyle(themeStyle)) {
             if (isNight) 0xEE2B2E36.toInt() else 0xF2FFFFFF.toInt()
         } else adjustedBackground
@@ -417,6 +420,12 @@ class DefaultColors (
     private val keyTextFilter: ColorFilter
     private val suggestionTextFilter = colorFilter(suggestionText)
     private val accentColorFilter = colorFilter(accent)
+    private val emojiSelectedColor = if (themeStyle == STYLE_OPAL) gesture else accent
+    private val emojiUnselectedColor = if (themeStyle == STYLE_OPAL) ColorUtils.setAlphaComponent(suggestionText, 0x82) else suggestionText
+    private val clipboardPinColor = if (themeStyle == STYLE_OPAL) gesture else accent
+    private val emojiSelectedColorFilter = colorFilter(emojiSelectedColor)
+    private val emojiUnselectedColorFilter = colorFilter(emojiUnselectedColor)
+    private val clipboardPinColorFilter = colorFilter(clipboardPinColor)
 
     /** color filter for the white action key icons in material theme, switches to gray if necessary for contrast */
     private val actionKeyIconColorFilter: ColorFilter?
@@ -508,9 +517,13 @@ class DefaultColors (
     }
 
     override fun get(color: ColorType): Int = when (color) {
-        TOOL_BAR_KEY_ENABLED_BACKGROUND, EMOJI_CATEGORY_SELECTED, ACTION_KEY_BACKGROUND, CLIPBOARD_PIN -> accent
+        TOOL_BAR_KEY_ENABLED_BACKGROUND, ACTION_KEY_BACKGROUND -> accent
+        EMOJI_CATEGORY_SELECTED -> emojiSelectedColor
+        CLIPBOARD_PIN -> clipboardPinColor
         SHIFT_KEY_ICON -> if (accentShiftedIcon) accent else keyText
-        AUTOFILL_BACKGROUND_CHIP -> if (themeStyle == STYLE_MATERIAL && !hasKeyBorders) background else adjustedBackground
+        AUTOFILL_BACKGROUND_CHIP -> if (isGlassStyle(themeStyle)) {
+            if (isDarkColor(background)) 0xE630333B.toInt() else 0xF2FFFFFF.toInt()
+        } else if (themeStyle == STYLE_MATERIAL && !hasKeyBorders) background else adjustedBackground
         POPUP_KEYS_BACKGROUND, MORE_SUGGESTIONS_BACKGROUND, KEY_PREVIEW_BACKGROUND -> adjustedBackground
         GESTURE_PREVIEW -> if (isGlassStyle(themeStyle)) {
             if (isDarkColor(background)) 0xEE2B2E36.toInt() else 0xF2FFFFFF.toInt()
@@ -531,7 +544,8 @@ class DefaultColors (
         NAVIGATION_BAR -> if (isGlassStyle(themeStyle) && keyboardBackground == null)
             IosGlassFactory.computeSurfaceColor(background, IosGlassFactory.isWindowBlurActive, themeStyle == STYLE_OPAL)
             else navBar
-        SUGGESTION_AUTO_CORRECT, EMOJI_CATEGORY, TOOL_BAR_KEY, TOOL_BAR_EXPAND_KEY, ONE_HANDED_MODE_BUTTON -> suggestionText
+        EMOJI_CATEGORY -> emojiUnselectedColor
+        SUGGESTION_AUTO_CORRECT, TOOL_BAR_KEY, TOOL_BAR_EXPAND_KEY, ONE_HANDED_MODE_BUTTON -> suggestionText
         MORE_SUGGESTIONS_HINT, SUGGESTED_WORD, SUGGESTION_TYPED_WORD, SUGGESTION_VALID_WORD -> adjustedSuggestionText
         ACTION_KEY_ICON -> Color.WHITE
     }
@@ -591,10 +605,12 @@ class DefaultColors (
     }
 
     private fun getColorFilter(color: ColorType): ColorFilter? = when (color) {
-        EMOJI_CATEGORY_SELECTED, CLIPBOARD_PIN -> accentColorFilter
+        EMOJI_CATEGORY_SELECTED -> emojiSelectedColorFilter
+        CLIPBOARD_PIN -> clipboardPinColorFilter
+        EMOJI_CATEGORY -> emojiUnselectedColorFilter
         SHIFT_KEY_ICON -> if (accentShiftedIcon) accentColorFilter else keyTextFilter
         KEY_TEXT, KEY_ICON -> keyTextFilter
-        REMOVE_SUGGESTION_ICON, EMOJI_CATEGORY, ONE_HANDED_MODE_BUTTON, TOOL_BAR_KEY, TOOL_BAR_EXPAND_KEY -> suggestionTextFilter
+        REMOVE_SUGGESTION_ICON, ONE_HANDED_MODE_BUTTON, TOOL_BAR_KEY, TOOL_BAR_EXPAND_KEY -> suggestionTextFilter
         KEY_PREVIEW_BACKGROUND -> adjustedBackgroundFilter
         ACTION_KEY_ICON -> actionKeyIconColorFilter
         else -> colorFilter(get(color)) // create color filter (not great for performance, so the frequently used filters should be stored)

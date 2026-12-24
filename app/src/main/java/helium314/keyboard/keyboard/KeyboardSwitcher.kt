@@ -90,6 +90,7 @@ class KeyboardSwitcher private constructor() {
     }
     private var emojiPalettes: EmojiPalettesView? = null
     private var toolsOverlay: IosGlassToolsOverlay? = null
+    private var toolsOpenedOverSecondary = false
     val isShowingToolsPanel get() = toolsOverlay?.visibility == View.VISIBLE
 
     // created on init, i.e. only available when set as active input method
@@ -114,6 +115,7 @@ class KeyboardSwitcher private constructor() {
     val isShowingClipboardHistory get() = clipboardHistory?.isShown == true
     val isShowingPopupKeysPanel get () = !isShowingEmojiPalettes && !isShowingClipboardHistory && mainKeyboardView?.isShowingPopupKeysPanel == true
     val visibleKeyboardView get() = when {
+        isShowingToolsPanel -> inputView?.mainKeyboardFrame?.toolsPanelContainer
         isShowingEmojiPalettes -> inputView?.emojiPalettesView
         isShowingClipboardHistory -> inputView?.clipboardHistoryView
         else -> mainKeyboardView
@@ -151,6 +153,7 @@ class KeyboardSwitcher private constructor() {
         emojiPalettes = null
         clipboardHistory = null
         toolsOverlay = null
+        toolsOpenedOverSecondary = false
         inputView.wrapperView.keyboardActionListener = latinIME.mKeyboardActionListener
         inputView.keyboardView.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled)
         inputView.keyboardView.setKeyboardActionListener(latinIME.mKeyboardActionListener)
@@ -462,8 +465,12 @@ class KeyboardSwitcher private constructor() {
             container.addView(it)
         }
 
+        // Remember if we replaced Emoji or Clipboard so closing Tools restores KeyboardState & PointerTracker cleanly.
+        toolsOpenedOverSecondary = toolsOpenedOverSecondary || isShowingEmojiPalettes || isShowingClipboardHistory
+
         // Hide active sub-views cleanly while keeping top suggestion/toolbar strip visible
         inputView.wrapperView.isGone = false
+        inputView.wrapperView.suppressOneHandedButtons = true
         inputView.keyboardFrame.isGone = false
         inputView.keyboardView.isGone = true
         emojiPalettes?.stopEmojiPalettes()
@@ -486,12 +493,20 @@ class KeyboardSwitcher private constructor() {
     fun dismissToolsPanel(restoreKeyboard: Boolean = true) {
         val inputView = inputView ?: return
         val wasShowing = isShowingToolsPanel
+        val hadSecondary = toolsOpenedOverSecondary
+        toolsOpenedOverSecondary = false
         toolsOverlay?.let { IosGlassAnimations.cancelAll(it) }
         toolsOverlay?.dismiss()
         inputView.mainKeyboardFrame.toolsPanelContainer.isGone = true
+        inputView.wrapperView.suppressOneHandedButtons = false
         if (restoreKeyboard && wasShowing) {
-            inputView.keyboardView.isGone = false
-            IosGlassAnimations.animateLayoutTransition(inputView.keyboardView)
+            if (hadSecondary) {
+                resetKeyboardStateToAlphabet()
+            } else {
+                inputView.keyboardView.isGone = false
+                PointerTracker.switchTo(inputView.keyboardView)
+                IosGlassAnimations.animateLayoutTransition(inputView.keyboardView)
+            }
             syncIosGlassWindowBlur()
         }
     }

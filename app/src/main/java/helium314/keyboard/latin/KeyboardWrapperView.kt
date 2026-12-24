@@ -41,6 +41,14 @@ class KeyboardWrapperView @JvmOverloads constructor(
             requestLayout()
         }
 
+    var suppressOneHandedButtons = false
+        set(value) {
+            if (field == value) return
+            field = value
+            updateViewsVisibility()
+            requestLayout()
+        }
+
     var oneHandedGravity = Gravity.NO_GRAVITY
         set(value) {
             field = value
@@ -107,9 +115,10 @@ class KeyboardWrapperView @JvmOverloads constructor(
     }
 
     private fun updateViewsVisibility() {
-        stopOneHandedModeBtn.visibility = if (oneHandedModeEnabled) VISIBLE else GONE
-        switchOneHandedModeBtn.visibility = if (oneHandedModeEnabled) VISIBLE else GONE
-        resizeOneHandedModeBtn.visibility = if (oneHandedModeEnabled) VISIBLE else GONE
+        val showButtons = oneHandedModeEnabled && !suppressOneHandedButtons
+        stopOneHandedModeBtn.visibility = if (showButtons) VISIBLE else GONE
+        switchOneHandedModeBtn.visibility = if (showButtons) VISIBLE else GONE
+        resizeOneHandedModeBtn.visibility = if (showButtons) VISIBLE else GONE
     }
 
     @SuppressLint("RtlHardcoded")
@@ -131,7 +140,7 @@ class KeyboardWrapperView @JvmOverloads constructor(
 
     @SuppressLint("RtlHardcoded")
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        if (!oneHandedModeEnabled) {
+        if (!oneHandedModeEnabled || suppressOneHandedButtons) {
             super.onLayout(changed, left, top, right, bottom)
             return
         }

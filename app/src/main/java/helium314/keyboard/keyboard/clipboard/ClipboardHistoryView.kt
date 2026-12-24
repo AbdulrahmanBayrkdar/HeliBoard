@@ -119,9 +119,9 @@ class ClipboardHistoryView @JvmOverloads constructor(
     }
 
     private fun setupToolbarKeys() {
-        // set layout params
-        val toolbarKeyLayoutParams = LayoutParams(resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_edge_key_width), LayoutParams.MATCH_PARENT)
-        toolbarKeys.forEach { it.layoutParams = toolbarKeyLayoutParams }
+        // Give each toolbar key its own LayoutParams instance
+        val edgeWidth = resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_edge_key_width)
+        toolbarKeys.forEach { it.layoutParams = LayoutParams(edgeWidth, LayoutParams.MATCH_PARENT) }
     }
 
     private fun setupBottomRowKeyboard(editorInfo: EditorInfo, listener: KeyboardActionListener) {

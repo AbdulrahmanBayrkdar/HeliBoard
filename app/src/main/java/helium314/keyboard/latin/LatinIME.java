@@ -787,6 +787,9 @@ public class LatinIME extends InputMethodService implements
 
     private void onStartInputInternal(EditorInfo editorInfo, boolean restarting) {
         super.onStartInput(editorInfo, restarting);
+        if (!restarting && hasSuggestionStripView()) {
+            mSuggestionStripView.clearExternalSuggestions();
+        }
 
         RichInputMethodSubtype subtypeForApp = editorInfo == null
             ? null
@@ -928,7 +931,8 @@ public class LatinIME extends InputMethodService implements
             mKeyboardSwitcher.updateShiftState(getCurrentAutoCapsState(), getCurrentRecapitalizeState());
         }
         // Set neutral suggestions and show the toolbar if the "Auto show toolbar" setting is enabled.
-        if (!mHandler.hasPendingResumeSuggestions()) {
+        if (!mHandler.hasPendingResumeSuggestions()
+                && !(hasSuggestionStripView() && mSuggestionStripView.isShowingInlineAutofill())) {
             mHandler.cancelUpdateSuggestionStrip();
             setNeutralSuggestionStrip();
             final boolean showEmailShortcuts = currentSettingsValues.mInputAttributes.mIsEmailField
@@ -996,6 +1000,9 @@ public class LatinIME extends InputMethodService implements
         Log.i(TAG, "onFinishInputView");
         if (finishingInput) {
             mKeyboardSwitcher.dismissToolsPanel(false);
+            if (hasSuggestionStripView()) {
+                mSuggestionStripView.clearExternalSuggestions();
+            }
         }
         cleanupInternalStateForFinishInput();
     }
@@ -1214,19 +1221,24 @@ public class LatinIME extends InputMethodService implements
     @RequiresApi(api = Build.VERSION_CODES.R)
     public boolean onInlineSuggestionsResponse(@NonNull InlineSuggestionsResponse response) {
         Log.d(TAG,"onInlineSuggestionsResponse called");
-        if (Settings.getValues().mSuggestionStripHiddenPerUserSettings) {
+        if (Settings.getValues().mSuggestionStripHiddenPerUserSettings || !hasSuggestionStripView()) {
             return false;
         }
 
         final List<InlineSuggestion> inlineSuggestions = response.getInlineSuggestions();
         if (inlineSuggestions.isEmpty()) {
+            if (mSuggestionStripView.isShowingInlineAutofill()) {
+                removeExternalSuggestions();
+            }
             return false;
         }
 
         final View inlineSuggestionView = InlineAutofillUtils.createView(inlineSuggestions, mDisplayContext);
 
-        // Without this function the inline autofill suggestions will not be visible
+        // Cancel both pending resume-suggestions and update-suggestion-strip callbacks (e.g. email
+        // shortcut updates) so they cannot overwrite Bitwarden / password-manager inline chips.
         mHandler.cancelResumeSuggestions();
+        mHandler.cancelUpdateSuggestionStrip();
 
         mSuggestionStripView.setExternalSuggestionView(inlineSuggestionView, true);
 
@@ -1480,6 +1492,12 @@ public class LatinIME extends InputMethodService implements
             return;
         }
 
+        if (mSuggestionStripView.isShowingInlineAutofill()
+                && suggestedWords.getInputStyle() == InputStyle.NONE
+                && mInputLogic.getComposingLength() == 0) {
+            return;
+        }
+
         boolean noSuggestionsFromDictionaries = suggestedWords.isEmpty()
                 || suggestedWords instanceof PunctuationSuggestions
                 || suggestedWords.getInputStyle() == InputStyle.APPLICATION_SPECIFIED;
@@ -1550,6 +1568,9 @@ public class LatinIME extends InputMethodService implements
     // and there is a selection of text or it's the start of a line.
     @Override
     public void setNeutralSuggestionStrip() {
+        if (hasSuggestionStripView() && mSuggestionStripView.isShowingInlineAutofill()) {
+            return;
+        }
         final SettingsValues currentSettings = mSettings.getCurrent();
         if (tryShowClipboardSuggestion()) {
             // clipboard suggestion has been set
@@ -1578,6 +1599,9 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void removeExternalSuggestions() {
+        if (hasSuggestionStripView()) {
+            mSuggestionStripView.clearExternalSuggestions();
+        }
         setNeutralSuggestionStrip();
         mHandler.postResumeSuggestions(false);
     }
